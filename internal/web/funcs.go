@@ -14,6 +14,7 @@ import (
 
 	"github.com/rojoloco04/draftsmith/internal/analysis"
 	"github.com/rojoloco04/draftsmith/internal/meta"
+	"github.com/rojoloco04/draftsmith/internal/ranks"
 	"github.com/rojoloco04/draftsmith/internal/riot"
 )
 
@@ -61,6 +62,8 @@ var funcs = template.FuncMap{
 	"champ":      champName,
 	"champImg":   champImg,
 	"itemImg":    itemImg,
+	"itemName":   itemName,
+	"rankShort":  ranks.Short,
 	"runeImg":    runeImg,
 	"runeName":   runeName,
 	"spellImg":   spellImg,

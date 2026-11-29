@@ -903,3 +903,53 @@ header.top { background: linear-gradient(var(--header-a), var(--header-b)); bord
 .objcounts strong { font-variant-numeric: tabular-nums; }
 .mates { margin-top: 18px; }
 .mates p.muted { margin: -4px 0 10px; font-size: .85rem; }
+
+/* Current session on the overview */
+.session { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; }
+.session-sum { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.session-rec { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.session-sum .lpd { font-size: 1.15rem; }
+.session-games { display: flex; flex-wrap: wrap; gap: 6px; }
+.sg { display: inline-block; border-radius: 50%; padding: 2px; background: var(--loss); }
+.sg.w { background: var(--win); }
+.sg .icon { display: block; border-radius: 50%; overflow: hidden; }
+
+/* Post-game toast */
+.toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
+  padding: 12px 14px; background: var(--surface); border: 1px solid var(--gold-line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.toast button { border: 0; background: none; color: var(--muted); font-size: 1.2rem; cursor: pointer; }
+
+/* Lobby scouting in game */
+.scout { margin-top: 18px; }
+.scout .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.scout-stage { display: inline-flex; align-items: center; gap: 6px; }
+.bench { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 12px; }
+.scout-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px 24px; }
+.scout-team h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: .95rem; }
+.scout-team.enemy .side-dot { background: var(--loss); }
+.scout-team h3 .avg { margin-left: auto; }
+.splayer { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; padding: 8px 6px; border-top: 1px solid var(--line); }
+.splayer.me { background: var(--accent-soft); }
+.splayer .icon { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; }
+.splayer.grp { box-shadow: inset 3px 0 0 var(--gold); }
+.splayer.grp.g2 { box-shadow: inset 3px 0 0 var(--s2); }
+.sp-main { display: flex; flex-direction: column; min-width: 0; }
+.sp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-form { display: flex; flex-direction: column; align-items: flex-end; font-size: .8rem; white-space: nowrap; }
+.tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.stag { font-size: .66rem; font-weight: 700; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line-strong); background: none; line-height: 1.5; }
+.stag.good { color: var(--pos); border-color: currentColor; }
+.stag.bad { color: var(--neg); border-color: currentColor; }
+.stag.info { color: var(--gold); border-color: currentColor; }
+.splayer .sp-main { align-items: flex-start; }
+.splayer .sp-main .pill { align-self: flex-start; }
+.splayer .rk .crest, .scout .avg .crest { width: 18px; height: 18px; }
+.sp-rank { min-width: 104px; }
+.lanes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .85rem; }
+.lane { display: inline-flex; align-items: center; gap: 6px; }
+.lane.mine strong { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 560px) {
+  .splayer { grid-template-columns: 36px minmax(0, 1fr) auto; }
+  .sp-form { grid-column: 2 / -1; flex-direction: row; gap: 10px; justify-content: flex-start; }
+}
+.sp-top { display: flex; align-items: center; gap: 6px; min-width: 0; }

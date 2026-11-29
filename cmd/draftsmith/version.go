@@ -11,7 +11,7 @@ import (
 // version is Draftsmith's release number. Bump it with each change worth
 // telling someone about (patch for fixes, minor for features) and tag the
 // commit v<version> when it goes out as a GitHub release.
-const version = "0.2.0"
+const version = "0.3.0"
 
 // buildVersion describes the running exe. go build records the commit and
 // its time when it builds from a git checkout; a build with uncommitted

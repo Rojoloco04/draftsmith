@@ -29,20 +29,54 @@ const DefaultBase = "https://127.0.0.1:2999"
 // at all (no game running).
 var ErrNotReady = errors.New("liveclient: game data not available yet")
 
-// Item is one item in my inventory.
+// Item is one item in an inventory.
 type Item struct {
 	ID    int    `json:"itemID"`
 	Name  string `json:"displayName"`
 	Count int    `json:"count"`
 	Slot  int    `json:"slot"` // 0-5 inventory, 6 trinket
+	Price int    `json:"price"`
 }
 
-// Snapshot is my champion's state at one moment.
+// Player is one player as the scoreboard (TAB) shows them.
+type Player struct {
+	RiotID   string `json:"riotId"`
+	Champion string `json:"championName"` // display name
+	Team     string `json:"team"`         // ORDER (blue) or CHAOS (red)
+	Position string `json:"position"`     // TOP, JUNGLE, MIDDLE, BOTTOM, UTILITY; "" outside ranked
+	Level    int    `json:"level"`
+	Items    []Item `json:"items"`
+	Scores   struct {
+		Kills      int `json:"kills"`
+		Deaths     int `json:"deaths"`
+		Assists    int `json:"assists"`
+		CreepScore int `json:"creepScore"`
+	} `json:"scores"`
+}
+
+// Snapshot is the game at one moment: my champion's state, and the
+// scoreboard.
 type Snapshot struct {
 	Level int
 	// Skills are the points in each ability ("Q", "W", "E", "R").
 	Skills map[string]int
 	Items  []Item
+	// GameTime is the game clock in seconds.
+	GameTime float64
+	// Me is my Riot ID, to find me among Players. It's kept in memory
+	// only, never logged.
+	Me      string
+	Players []Player
+}
+
+// Mine is my scoreboard line, nil if it's not there.
+func (s Snapshot) Mine() *Player {
+	for i := range s.Players {
+		if s.Players[i].RiotID == s.Me {
+			return &s.Players[i]
+		}
+	}
+	return nil
 }
 
 // Spent is how many skill points are in abilities.
@@ -126,6 +160,18 @@ func (c *Client) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	if err := c.get(ctx, "/liveclientdata/playeritems", url.Values{"riotId": {me.RiotID}}, &s.Items); err != nil {
 		return Snapshot{}, err
+	}
+	s.Me = me.RiotID
+	// The scoreboard and clock are extras: without them the build card
+	// still works.
+	var stats struct {
+		GameTime float64 `json:"gameTime"`
+	}
+	if c.get(ctx, "/liveclientdata/gamestats", nil, &stats) == nil {
+		s.GameTime = stats.GameTime
+	}
+	if c.get(ctx, "/liveclientdata/playerlist", nil, &s.Players) != nil {
+		s.Players = nil
 	}
 	return s, nil
 }

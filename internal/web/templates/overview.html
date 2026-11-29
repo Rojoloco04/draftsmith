@@ -56,6 +56,20 @@
 </section>
 <div class="pagehead sub end">{{template "queueSwitch" .Base}}</div>
 
+{{with .Session}}
+<section class="card session">
+  <div class="session-sum">
+    <span class="eyebrow">This session</span>
+    <strong class="session-rec"><span class="pos">{{.Wins}}W</span> <span class="neg">{{.Losses}}L</span></strong>
+    {{if .LPGames}}<strong class="lpd {{if gt .LP 0}}pos{{else if lt .LP 0}}neg{{end}}">{{if gt .LP 0}}+{{end}}{{.LP}} LP</strong>{{if lt .LPGames (len .Games)}}<span class="muted small">LP known for {{.LPGames}} of {{len .Games}}</span>{{end}}{{end}}
+    <span class="muted small">since {{.Start.Format "3:04 PM"}}</span>
+  </div>
+  <div class="session-games">
+    {{range .Games}}<a href="/matches/{{path .MatchID}}" class="sg {{if .Win}}w{{else}}l{{end}}" data-tip="{{champ .Champion}}, {{if .Win}}win{{else}}loss{{end}} · {{.Kills}}/{{.Deaths}}/{{.Assists}}"><span class="icon" data-initials="{{initials .Champion}}"><img src="{{champImg .Champion .Patch}}" alt="" width="36" height="36" loading="lazy"></span></a>{{end}}
+  </div>
+</section>
+{{end}}
+
 <section class="card">
   <h2>Rank history</h2>
   {{if .LPChart}}

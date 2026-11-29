@@ -103,6 +103,7 @@ type Server struct {
 	settings SettingsStore
 	theme    string
 	version  Version
+	post     postGame
 	cs       champSelect
 	// importRunes, if set, puts a rune page in the League client.
 	importRunes RuneImporter
@@ -270,6 +271,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /champ-select/events", s.champSelectEvents)
 	mux.HandleFunc("GET /overlay", s.overlayPage)
 	mux.HandleFunc("POST /champ-select/runes", s.importRunesHandler)
+	mux.HandleFunc("GET /postgame", s.postGameHandler)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusNotFound, errors.New("page not found"))
 	})

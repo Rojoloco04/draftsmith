@@ -99,7 +99,7 @@
     <div class="build">
       <h3><span class="icon sm" data-initials="{{initials .Champion}}"><img src="{{champImg .Champion $.Game.Patch}}" alt="" width="24" height="24" loading="lazy"></span>{{champ .Champion}} {{if .Me}}<span class="pill">me</span>{{else}}<span class="muted">lane opponent</span>{{end}}</h3>
       <ol class="trips">
-        {{range .Trips}}<li><span class="items">{{range .Items}}<img src="{{itemImg .ID $.Game.Patch}}" alt="" title="item {{.ID}}{{if .Sold}} (sold){{end}}" width="28" height="28" loading="lazy"{{if .Sold}} class="sold"{{end}}>{{end}}</span><span class="muted">{{.Minute}}m</span></li>{{end}}
+        {{range .Trips}}<li><span class="items">{{range .Items}}<img src="{{itemImg .ID $.Game.Patch}}" alt="" title="{{itemName .ID $.Game.Patch}}{{if .Sold}} (sold){{end}}" width="28" height="28" loading="lazy"{{if .Sold}} class="sold"{{end}}>{{end}}</span><span class="muted">{{.Minute}}m</span></li>{{end}}
       </ol>
       {{if .Levels}}
       <p class="maxorder"><span class="label">Max</span> <strong>{{.MaxOrder}}</strong></p>

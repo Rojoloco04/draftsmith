@@ -137,3 +137,29 @@ document.addEventListener("click", function (e) {
   report();
   mq.addEventListener("change", report);
 })();
+
+// Post-game: when a game you just played is archived, the champ select
+// page (where the app sits during a game) opens its summary; other pages
+// offer it in a toast.
+(function () {
+  if (location.pathname === "/overlay") return;
+  var seen = null;
+  function check() {
+    fetch("/postgame", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (p) {
+      if (!p || !p.id) { if (seen === null) seen = ""; return; }
+      if (seen === null) { seen = p.id; return; } // already announced before this page
+      if (p.id === seen) return;
+      seen = p.id;
+      var url = "/matches/" + encodeURIComponent(p.id);
+      if (location.pathname === "/champ-select") { location.href = url; return; }
+      var t = document.createElement("div");
+      t.className = "toast";
+      t.setAttribute("role", "status");
+      t.innerHTML = '<strong>Your game is in.</strong> <a href="' + url + '">See the summary</a> <button type="button" aria-label="Dismiss">×</button>';
+      t.querySelector("button").onclick = function () { t.remove(); };
+      document.body.appendChild(t);
+    }).catch(function () {});
+  }
+  check();
+  setInterval(check, 15000);
+})();

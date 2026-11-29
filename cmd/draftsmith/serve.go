@@ -135,9 +135,18 @@ func cmdServe(ctx context.Context, args []string) error {
 	// Other players' standings for my games: after each sync, and slowly
 	// for older games.
 	lobbies := newLobbyFetcher(ctl, s, d, logger)
+	// Games in progress: the lobby while it's loading, the summary after.
+	games := newLiveGames(ctl, s, d, m, srv, logger)
 	if !ctl.off {
-		ctl.afterSync = lobbies.wake
+		ctl.afterSync = func() {
+			lobbies.wake()
+			games.afterSync(ctx)
+		}
 		go lobbies.run(ctx)
+	}
+	web.FetchItems()
+	if n, err := s.PruneCache(30 * 24 * time.Hour); err == nil && n > 0 {
+		logger.Printf("dropped %d scouted games older than 30 days", n)
 	}
 
 	ln, err := net.Listen("tcp", *addr)
@@ -202,6 +211,7 @@ func cmdServe(ctx context.Context, args []string) error {
 				}
 				srv.WatchPhase(p)
 				lobbies.busy.Store(p == lcu.PhaseChampSelect || inGame(p))
+				games.onPhase(ctx, p)
 				switch {
 				case inGame(p) && stopGame == nil:
 					var gctx context.Context

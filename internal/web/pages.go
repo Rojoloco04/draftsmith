@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/rojoloco04/draftsmith/internal/analysis"
 	"github.com/rojoloco04/draftsmith/internal/db"
@@ -70,6 +71,8 @@ type overviewData struct {
 	Splash string
 	Recent []analysis.Game
 	Pool   template.HTML
+	// Session is the current run of games, nil if there isn't a recent one.
+	Session *sessionView
 }
 
 // recentGames is how many games the overview's strip shows.
@@ -116,6 +119,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	d.Pool = poolPlot(champs, sum.Base, d.Patch, d.Queue.Key)
 	for i := len(sum.Games) - 1; i >= 0 && len(d.Recent) < recentGames; i-- {
 		d.Recent = append(d.Recent, sum.Games[i])
+	}
+	if d.Session = currentSession(sum.Games, time.Now()); d.Session != nil {
+		if lps, err := s.db.GameLPs(r.Context(), d.Session.IDs()); err == nil {
+			d.Session.addLP(lps)
+		}
 	}
 	s.render(w, r, "overview", "", d)
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/rojoloco04/draftsmith/internal/draft"
 	"github.com/rojoloco04/draftsmith/internal/lcu"
 	"github.com/rojoloco04/draftsmith/internal/liveclient"
+	"github.com/rojoloco04/draftsmith/internal/scout"
 )
 
 // champSelect is what the champ select page shows. serve's watcher feeds
@@ -26,6 +27,11 @@ type champSelect struct {
 	// game is my locked pick from the champ select that became the game
 	// in progress, for its build. nil outside a game.
 	game *gameView
+	// live is the game's latest scoreboard read, nil outside a game.
+	live *liveclient.Snapshot
+	// scout is the players in the game, from the Riot API. It stays up
+	// after the game until the next queue.
+	scout *scout.Lobby
 	// changed is closed and replaced on every change, waking every stream.
 	changed chan struct{}
 }
@@ -50,7 +56,11 @@ func (s *Server) WatchPhase(phase string) {
 			c.game = &gameView{Pick: c.board.Picks[0], Position: c.board.Position, Patch: c.board.Patch}
 		}
 		if !inGame(phase) {
-			c.game = nil
+			c.game, c.live = nil, nil
+		}
+		switch phase {
+		case "", "None", "Lobby", "Matchmaking", "ReadyCheck", lcu.PhaseChampSelect:
+			c.scout = nil
 		}
 		c.phase = phase
 		if phase != lcu.PhaseChampSelect {
@@ -81,8 +91,11 @@ func (s *Server) WatchBoard(b draft.Board) {
 // it can't be read (liveclient.ErrNotReady while the game loads).
 func (s *Server) WatchLive(snap liveclient.Snapshot, err error) {
 	s.csUpdate(func(c *champSelect) bool {
+		if err == nil {
+			c.live = &snap
+		}
 		if c.game == nil {
-			return false
+			return err == nil
 		}
 		if err != nil {
 			c.game.Live, c.game.LiveErr = nil, err
@@ -205,6 +218,16 @@ type csView struct {
 	Left int64
 	// CanImport shows the Import button on rune pages.
 	CanImport bool
+	// Scout is everyone in the game in progress; Live the scoreboard;
+	// Lanes each lane's item gold; Bench my CS against my usual.
+	Scout *scout.Lobby
+	Live  *liveclient.Snapshot
+	Lanes []laneGold
+	Bench *benchView
+	// Patch is the game's patch, for icons (my latest game's when the
+	// game's own isn't known).
+	Patch      string
+	ScoutTeams []scoutTeam
 }
 
 // csSnapshot returns the current view and a channel closed on the next
@@ -217,11 +240,22 @@ func (s *Server) csSnapshot() (csView, <-chan struct{}) {
 	}
 	c := s.cs
 	v := csView{On: c.on, Note: c.note, Phase: c.phase, Have: c.have, Board: c.board, CanImport: s.importRunes != nil}
+	patch := ""
 	if c.game != nil {
 		g := *c.game
 		g.Build = newGameBuild(g.Pick.Build, g.Patch, g.Live)
 		v.Game = &g
+		patch = g.Patch
 	}
+	if c.scout != nil {
+		l := *c.scout
+		v.Scout = &l
+		v.ScoutTeams = newScoutTeams(&l)
+	}
+	if c.live != nil && inGame(c.phase) {
+		v.Live = c.live
+	}
+	v.Patch = patch
 	if !c.board.Ends.IsZero() {
 		v.Left = max(0, time.Until(c.board.Ends).Milliseconds())
 	}
@@ -230,6 +264,7 @@ func (s *Server) csSnapshot() (csView, <-chan struct{}) {
 
 func (s *Server) champSelectPage(w http.ResponseWriter, r *http.Request) {
 	v, _ := s.csSnapshot()
+	s.enrichLive(r.Context(), &v)
 	s.render(w, r, "champselect", "", struct {
 		Base
 		CS csView
@@ -269,6 +304,7 @@ func (s *Server) champSelectEvents(w http.ResponseWriter, r *http.Request) {
 	var buf bytes.Buffer
 	for {
 		v, changed := s.csSnapshot()
+		s.enrichLive(r.Context(), &v)
 		buf.Reset()
 		if err := s.pages["champselect"].ExecuteTemplate(&buf, "board", v); err != nil {
 			s.log.Printf("render champselect/board: %v", err)

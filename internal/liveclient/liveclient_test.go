@@ -20,6 +20,12 @@ func TestSnapshot(t *testing.T) {
 			w.Write([]byte(`[{"itemID":1056,"displayName":"Doran's Ring","count":1,"slot":0},
 				{"itemID":2003,"displayName":"Health Potion","count":2,"slot":1},
 				{"itemID":3340,"displayName":"Stealth Ward","count":1,"slot":6}]`))
+		case "/liveclientdata/gamestats":
+			w.Write([]byte(`{"gameMode":"CLASSIC","gameTime":612.4}`))
+		case "/liveclientdata/playerlist":
+			w.Write([]byte(`[{"riotId":"Me#NA1","championName":"Ahri","team":"ORDER","position":"MIDDLE","level":4,
+				"items":[{"itemID":1056,"count":1,"price":400}],"scores":{"kills":1,"deaths":0,"assists":2,"creepScore":64}},
+				{"riotId":"Them#NA1","championName":"Zed","team":"CHAOS","position":"MIDDLE","level":5,"items":[],"scores":{"creepScore":70}}]`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -34,6 +40,10 @@ func TestSnapshot(t *testing.T) {
 	}
 	if s.Level != 4 || s.Spent() != 4 || s.Skills["Q"] != 2 || len(s.Items) != 3 || !s.Has(1056) || s.Has(3020) {
 		t.Errorf("snapshot: %+v", s)
+	}
+	me := s.Mine()
+	if s.GameTime != 612.4 || len(s.Players) != 2 || me == nil || me.Scores.CreepScore != 64 || me.Items[0].Price != 400 {
+		t.Errorf("scoreboard: %+v, me %+v", s, me)
 	}
 }
 
