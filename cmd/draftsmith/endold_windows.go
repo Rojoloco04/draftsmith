@@ -17,9 +17,11 @@ import (
 )
 
 // endOldCopy ends the process listening on addr, if it's Draftsmith (a
-// build from before copies could ask each other to quit). A copy started
-// before a rebuild runs from draftsmith.exe~, so any name starting with
-// "draftsmith" counts.
+// build from before copies could ask each other to quit). The caller has
+// already seen Draftsmith's dashboard on that port; the process must also
+// run from this exe's folder or be named draftsmith*. (A copy started
+// before a rebuild runs from a renamed file: draftsmith.exe~, or a hidden
+// temporary name go build gave the busy exe.)
 func endOldCopy(addr string) error {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -45,7 +47,12 @@ func endOldCopy(addr string) error {
 	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
 		return fmt.Errorf("process %d: %w", pid, err)
 	}
-	if name := filepath.Base(windows.UTF16ToString(buf[:n])); !strings.HasPrefix(strings.ToLower(name), "draftsmith") {
+	image := windows.UTF16ToString(buf[:n])
+	sameDir := false
+	if exe, err := exePath(); err == nil {
+		sameDir = strings.EqualFold(filepath.Dir(exe), filepath.Dir(image))
+	}
+	if name := filepath.Base(image); !sameDir && !strings.HasPrefix(strings.ToLower(name), "draftsmith") {
 		return fmt.Errorf("port %s belongs to %s, not Draftsmith", port, name)
 	}
 	if err := windows.TerminateProcess(h, 0); err != nil {
