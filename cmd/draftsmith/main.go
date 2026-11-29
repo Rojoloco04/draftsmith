@@ -313,6 +313,8 @@ func (sy *syncer) runAccount(ctx context.Context, a *store.Account, out io.Write
 		fmt.Fprintf(out, "warning: could not snapshot rank: %v\n", err)
 	} else if err := sy.store.PutRankSnapshot(a.PUUID, time.Now(), entries); err != nil {
 		return err
+	} else if err := sy.store.AppendRankObs(a.PUUID, time.Now(), entries); err != nil {
+		return err
 	} else {
 		for _, e := range entries {
 			fmt.Fprintf(out, "%s: %s %s %d LP (%dW %dL)\n", e.QueueType, e.Tier, e.Rank, e.LeaguePoints, e.Wins, e.Losses)

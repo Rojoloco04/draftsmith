@@ -137,11 +137,27 @@ func (d *DB) Match(ctx context.Context, id string) (analysis.Game, analysis.Deta
 		}
 		det.Lane = append(det.Lane, f)
 	}
-	return g, det, rows.Err()
+	if err := rows.Err(); err != nil {
+		return g, det, err
+	}
+	det.Timeline, err = d.MatchTimeline(ctx, id)
+	return g, det, err
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 func (d *DB) queryGames(ctx context.Context, query string, args ...any) ([]analysis.Game, error) {
-	rows, err := d.sql.QueryContext(ctx, query, args...)
+	return scanGames(ctx, d.sql, query, args...)
+}
+
+func (d *DB) queryGamesTx(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]analysis.Game, error) {
+	return scanGames(ctx, tx, query, args...)
+}
+
+func scanGames(ctx context.Context, q querier, query string, args ...any) ([]analysis.Game, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -250,14 +266,14 @@ func (d *DB) Queues(ctx context.Context) ([]int, error) {
 	return out, rows.Err()
 }
 
-const playerColumns = `participant_id, team_id, position, champion, me, win, level,
+const playerColumns = `participant_id, puuid, riot_id, team_id, position, champion, me, win, level,
 	kills, deaths, assists, cs, gold, damage, vision, items, spells, runes, ds_score, ds_rank, award`
 
 // scanPlayer reads playerColumns, after any lead columns into lead.
 func scanPlayer(rows *sql.Rows, lead ...any) (analysis.PlayerLine, error) {
 	var p analysis.PlayerLine
 	var items, spells, runes string
-	dest := append(lead, &p.ParticipantID, &p.TeamID, &p.Position, &p.Champion, &p.Me, &p.Win, &p.Level,
+	dest := append(lead, &p.ParticipantID, &p.PUUID, &p.RiotID, &p.TeamID, &p.Position, &p.Champion, &p.Me, &p.Win, &p.Level,
 		&p.Kills, &p.Deaths, &p.Assists, &p.CS, &p.Gold, &p.Damage, &p.Vision, &items, &spells, &runes,
 		&p.DSScore, &p.DSRank, &p.Award)
 	if err := rows.Scan(dest...); err != nil {

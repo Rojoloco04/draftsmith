@@ -3,10 +3,12 @@ package analysis
 import "github.com/rojoloco04/draftsmith/internal/riot"
 
 // PlayerLine is one player's end-of-game line for the match detail page.
-// It deliberately has no name, Riot ID, or PUUID field: other players are
-// only ever shown as champion and position.
+// PUUID and RiotID stay in the local index and on the page: they're never
+// exported, logged or committed.
 type PlayerLine struct {
 	ParticipantID int    `json:"participantId"`
+	PUUID         string `json:"-"`
+	RiotID        string `json:"-"` // Name#TAG
 	TeamID        int    `json:"teamId"`
 	Position      string `json:"position"`
 	Champion      string `json:"champion"`
@@ -81,6 +83,7 @@ type LanePoint struct {
 type Detail struct {
 	Players []PlayerLine
 	Lane    []LanePoint // empty without a timeline
+	Timeline
 }
 
 // ExtractDetail pulls every player's line and the lane curve from a match.
@@ -96,8 +99,14 @@ func ExtractDetail(m *riot.Match, tl *riot.Timeline, puuid string) (d Detail, ok
 		if pos == "" {
 			pos = p.IndividualPosition
 		}
+		riotID := p.RiotIDGameName
+		if p.RiotIDTagline != "" {
+			riotID += "#" + p.RiotIDTagline
+		}
 		d.Players = append(d.Players, PlayerLine{
 			ParticipantID: p.ParticipantID,
+			PUUID:         p.PUUID,
+			RiotID:        riotID,
 			TeamID:        p.TeamID,
 			Position:      pos,
 			Champion:      p.ChampionName,
@@ -124,6 +133,7 @@ func ExtractDetail(m *riot.Match, tl *riot.Timeline, puuid string) (d Detail, ok
 	if tl == nil {
 		return d, true
 	}
+	d.Timeline = ExtractTimeline(m, tl)
 	for i := range tl.Info.Frames {
 		f := &tl.Info.Frames[i]
 		mine, ok := frameFor(f, me.ParticipantID)

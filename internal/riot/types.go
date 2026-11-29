@@ -126,4 +126,17 @@ type Event struct {
 	VictimID                int       `json:"victimId"`
 	AssistingParticipantIDs []int     `json:"assistingParticipantIds"`
 	Position                *Position `json:"position,omitempty"`
+	// ITEM_PURCHASED, ITEM_SOLD, ITEM_DESTROYED, ITEM_UNDO, SKILL_LEVEL_UP
+	ParticipantID int    `json:"participantId"`
+	ItemID        int    `json:"itemId"`
+	BeforeID      int    `json:"beforeId"` // ITEM_UNDO: the item the undo took back
+	AfterID       int    `json:"afterId"`
+	SkillSlot     int    `json:"skillSlot"`   // 1-4 for Q, W, E, R
+	LevelUpType   string `json:"levelUpType"` // NORMAL, EVOLVE
+	// ELITE_MONSTER_KILL, BUILDING_KILL
+	KillerTeamID   int    `json:"killerTeamId"`
+	MonsterType    string `json:"monsterType"`    // DRAGON, BARON_NASHOR, RIFTHERALD, HORDE, ATAKHAN
+	MonsterSubType string `json:"monsterSubType"` // FIRE_DRAGON, ELDER_DRAGON, ...
+	TeamID         int    `json:"teamId"`         // BUILDING_KILL: the team that lost the building
+	BuildingType   string `json:"buildingType"`   // TOWER_BUILDING, INHIBITOR_BUILDING
 }

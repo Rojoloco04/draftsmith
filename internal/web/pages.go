@@ -13,6 +13,7 @@ import (
 	"github.com/rojoloco04/draftsmith/internal/analysis"
 	"github.com/rojoloco04/draftsmith/internal/db"
 	"github.com/rojoloco04/draftsmith/internal/meta"
+	"github.com/rojoloco04/draftsmith/internal/ranks"
 )
 
 const pageSize = 20
@@ -240,6 +241,8 @@ type matchRow struct {
 	analysis.Game
 	Line    analysis.PlayerLine
 	HasLine bool
+	LP      *db.GameLP  // the LP this game moved me, when known
+	Avg     *db.AvgRank // the lobby's average standing, when read
 }
 
 func (s *Server) matchRows(r *http.Request, games []analysis.Game) ([]matchRow, error) {
@@ -251,10 +254,24 @@ func (s *Server) matchRows(r *http.Request, games []analysis.Game) ([]matchRow, 
 	if err != nil {
 		return nil, err
 	}
+	lps, err := s.db.GameLPs(r.Context(), ids)
+	if err != nil {
+		return nil, err
+	}
+	avgs, err := s.db.LobbyAverages(r.Context(), ids)
+	if err != nil {
+		return nil, err
+	}
 	rows := make([]matchRow, len(games))
 	for i, g := range games {
 		rows[i].Game = g
 		rows[i].Line, rows[i].HasLine = lines[g.MatchID]
+		if lp, ok := lps[g.MatchID]; ok {
+			rows[i].LP = &lp
+		}
+		if a, ok := avgs[g.MatchID]; ok {
+			rows[i].Avg = &a
+		}
 	}
 	return rows, nil
 }
@@ -272,7 +289,12 @@ type matchesData struct {
 	PrevQuery  string
 	NextQuery  string
 	FilterNote string
+	// Mates is everyone in more than one of my games.
+	Mates []db.Mate
 }
+
+// maxMates is how many recurring players the Matches page lists.
+const maxMates = 12
 
 func (s *Server) matches(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -319,6 +341,8 @@ func (s *Server) matches(w http.ResponseWriter, r *http.Request) {
 	block := ""
 	if isPartial(r) {
 		block = "results"
+	} else if mates, err := s.db.Mates(r.Context(), s.puuid(r), s.myPUUIDs(), 2); err == nil {
+		d.Mates = mates[:min(len(mates), maxMates)]
 	}
 	s.render(w, r, "matches", block, d)
 }
@@ -333,6 +357,15 @@ type matchData struct {
 	GoldChart template.HTML
 	CSChart   template.HTML
 	DeathMap  template.HTML
+	// Lobby is every player's standing (nil until read); LP the LP the
+	// game moved me, when known.
+	Lobby *db.Lobby
+	LP    *db.GameLP
+	// Builds are my and my lane opponent's purchases and skill order.
+	Builds     []buildView
+	TeamGold   template.HTML
+	Objectives []objMark
+	ObjCounts  []objCount
 }
 
 type team struct {
@@ -342,7 +375,8 @@ type team struct {
 	Mine    bool
 	Kills   int
 	Gold    int
-	Players []analysis.PlayerLine
+	Avg     *db.AvgRank
+	Players []playerView
 }
 
 func (s *Server) match(w http.ResponseWriter, r *http.Request) {
@@ -356,15 +390,44 @@ func (s *Server) match(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := matchData{Base: s.base(r, champName(g.Champion)+" "+g.Start.Format("Jan 2"), "matches"), Game: g}
+	ctx := r.Context()
+	if d.Lobby, err = s.db.LobbyOf(ctx, g.MatchID); err != nil {
+		s.fail(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	if lps, err := s.db.GameLPs(ctx, []string{g.MatchID}); err == nil {
+		if lp, ok := lps[g.MatchID]; ok {
+			d.LP = &lp
+		}
+	}
+	mates := map[string]db.Mate{}
+	if ms, err := s.db.Mates(ctx, g.Account, s.myPUUIDs(), 2); err == nil {
+		for _, m := range ms {
+			mates[m.PUUID] = m
+		}
+	}
 
 	blue := team{Name: "Blue side", Side: "blue"}
 	red := team{Name: "Red side", Side: "red"}
+	teamVals := map[int][]int{}
 	for _, p := range det.Players {
 		t := &blue
 		if p.TeamID == 200 {
 			t = &red
 		}
-		t.Players = append(t.Players, p)
+		pv := playerView{PlayerLine: p}
+		if d.Lobby != nil {
+			if rk, ok := d.Lobby.Ranks[p.PUUID]; ok {
+				pv.Rank = &rk
+				if v, ok := ranks.Value(rk.Tier, rk.Division, rk.LP); ok {
+					teamVals[p.TeamID] = append(teamVals[p.TeamID], v)
+				}
+			}
+		}
+		if m, ok := mates[p.PUUID]; ok && !p.Me {
+			pv.Mate = &m
+		}
+		t.Players = append(t.Players, pv)
 		t.Win = p.Win
 		t.Kills += p.Kills
 		t.Gold += p.Gold
@@ -379,9 +442,28 @@ func (s *Server) match(w http.ResponseWriter, r *http.Request) {
 			d.Opp = &det.Players[i]
 		}
 	}
+	for _, t := range []*team{&blue, &red} {
+		id := 100
+		if t == &red {
+			id = 200
+		}
+		if tier, div, ok := ranks.Average(teamVals[id]); ok {
+			t.Avg = &db.AvgRank{Tier: tier, Division: div, N: len(teamVals[id]), Source: d.Lobby.Source}
+		}
+	}
 	d.Teams = []team{blue, red}
 	if red.Mine { // my team first
 		d.Teams = []team{red, blue}
+	}
+	if len(det.Items)+len(det.Skills) > 0 {
+		d.Builds = append(d.Builds, newBuildView(det.Timeline, d.Me))
+		if d.Opp != nil {
+			d.Builds = append(d.Builds, newBuildView(det.Timeline, *d.Opp))
+		}
+	}
+	if !g.Remake {
+		d.TeamGold = teamGoldChart(det.Timeline, d.Me.TeamID)
+		d.Objectives, d.ObjCounts = objectiveStrip(det.Timeline, d.Me.TeamID, g.Minutes)
 	}
 
 	if len(det.Lane) > 1 && !g.Remake { // a remake's minute or two says nothing

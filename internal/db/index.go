@@ -114,6 +114,12 @@ func (d *DB) Index(ctx context.Context, s *store.Store, puuids []string) (IndexR
 			return res, err
 		}
 	}
+	if err := d.importLobbies(ctx, s); err != nil {
+		return res, fmt.Errorf("lobby ranks: %w", err)
+	}
+	if err := d.computeLP(ctx, s, puuids); err != nil {
+		return res, fmt.Errorf("LP per game: %w", err)
+	}
 	return res, nil
 }
 
@@ -131,7 +137,8 @@ func (d *DB) clear(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"deaths", "participants", "frames", "games", "rank_snapshots"} {
+	for _, t := range []string{"deaths", "participants", "frames", "item_events", "skill_events", "team_frames", "objectives",
+		"games", "rank_snapshots", "rank_obs", "game_lp", "lobbies", "lobby_ranks"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+t); err != nil {
 			return err
 		}
@@ -190,10 +197,10 @@ func (d *DB) indexMatch(ctx context.Context, s *store.Store, id string, puuids [
 		}
 	}
 	for _, p := range det.Players {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO participants (match_id, participant_id, team_id, position, champion,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO participants (match_id, participant_id, puuid, riot_id, team_id, position, champion,
 			me, win, level, kills, deaths, assists, cs, gold, damage, vision, items, spells, runes, ds_score, ds_rank, award)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, p.ParticipantID, p.TeamID, p.Position, p.Champion, p.Me, p.Win, p.Level,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, p.ParticipantID, p.PUUID, p.RiotID, p.TeamID, p.Position, p.Champion, p.Me, p.Win, p.Level,
 			p.Kills, p.Deaths, p.Assists, p.CS, p.Gold, p.Damage, p.Vision,
 			joinInts(p.Items[:]), joinInts(p.Spells[:]), joinRunes(p.Runes), p.DSScore, p.DSRank, p.Award); err != nil {
 			return false, err
@@ -205,6 +212,9 @@ func (d *DB) indexMatch(ctx context.Context, s *store.Store, id string, puuids [
 			id, f.Minute, f.Gold, f.CS, f.XP, f.HasOpp, f.OppGold, f.OppCS, f.OppXP); err != nil {
 			return false, err
 		}
+	}
+	if err := insertTimeline(ctx, tx, id, det.Timeline); err != nil {
+		return false, err
 	}
 	return true, tx.Commit()
 }

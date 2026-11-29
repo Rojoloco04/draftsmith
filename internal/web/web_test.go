@@ -194,19 +194,21 @@ func TestMatchDetail(t *testing.T) {
 		t.Errorf("%d rows marked as me", n)
 	}
 
-	// Other players are champion + position only. The fixture's scrubbed
-	// names stand in for real ones.
+	// Players show by Riot ID; PUUIDs never reach the page. The fixture's
+	// scrubbed names stand in for real ones.
 	var m map[string]any
 	json.Unmarshal(fixture.RealMatchJSON(), &m)
 	for _, p := range m["info"].(map[string]any)["participants"].([]any) {
 		pm := p.(map[string]any)
-		for _, k := range []string{"puuid", "riotIdGameName", "summonerName", "summonerId"} {
-			v, _ := pm[k].(string)
-			if len(v) > 2 && strings.Contains(body, v) {
-				t.Errorf("match page shows %s %q", k, v)
-			}
+		if v, _ := pm["puuid"].(string); len(v) > 2 && strings.Contains(body, v) {
+			t.Errorf("match page shows a PUUID %q", v)
+		}
+		if v, _ := pm["riotIdGameName"].(string); v != "" && !strings.Contains(body, ">"+v+"<") {
+			t.Errorf("match page doesn't name %q", v)
 		}
 	}
+	// The timeline's build order, skill order, team gold and objectives.
+	expect(t, body, "Build order", `class="skills"`, "Team gold lead", `class="objstrip"`, "lane opponent")
 
 	code, _ = get(t, ts, "/matches/NA1_404")
 	if code != 404 {

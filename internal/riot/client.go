@@ -223,6 +223,56 @@ func (c *Client) LeagueEntries(ctx context.Context, puuid string) ([]LeagueEntry
 	return out, err
 }
 
+// Mastery is one champion's mastery for a player.
+type Mastery struct {
+	ChampionID     int   `json:"championId"`
+	ChampionLevel  int   `json:"championLevel"`
+	ChampionPoints int   `json:"championPoints"`
+	LastPlayTime   int64 `json:"lastPlayTime"` // unix ms
+}
+
+// ChampionMastery returns a player's mastery of one champion. A champion
+// they've never played gives ErrNotFound.
+func (c *Client) ChampionMastery(ctx context.Context, puuid string, championID int) (Mastery, error) {
+	var out Mastery
+	err := c.getJSON(ctx, c.platformURL("/lol/champion-mastery/v4/champion-masteries/by-puuid/"+
+		url.PathEscape(puuid)+"/by-champion/"+strconv.Itoa(championID)), &out)
+	return out, err
+}
+
+// ActiveGame is a game in progress from spectator-v5.
+type ActiveGame struct {
+	GameID        int64          `json:"gameId"`
+	PlatformID    string         `json:"platformId"`
+	GameQueueID   int            `json:"gameQueueConfigId"`
+	GameStartTime int64          `json:"gameStartTime"` // unix ms; 0 while loading
+	GameLength    int64          `json:"gameLength"`    // seconds
+	Participants  []ActivePlayer `json:"participants"`
+}
+
+// MatchID is the match-v5 id the game will be archived under.
+func (g ActiveGame) MatchID() string {
+	return strings.ToUpper(g.PlatformID) + "_" + strconv.FormatInt(g.GameID, 10)
+}
+
+// ActivePlayer is one player in a game in progress.
+type ActivePlayer struct {
+	PUUID      string `json:"puuid"`
+	RiotID     string `json:"riotId"`
+	TeamID     int    `json:"teamId"`
+	ChampionID int    `json:"championId"`
+	Spell1ID   int    `json:"spell1Id"`
+	Spell2ID   int    `json:"spell2Id"`
+	Bot        bool   `json:"bot"`
+}
+
+// ActiveGameOf returns the game puuid is playing now; ErrNotFound if none.
+func (c *Client) ActiveGameOf(ctx context.Context, puuid string) (ActiveGame, error) {
+	var out ActiveGame
+	err := c.getJSON(ctx, c.platformURL("/lol/spectator/v5/active-games/by-summoner/"+url.PathEscape(puuid)), &out)
+	return out, err
+}
+
 // CheckKey makes one cheap call (the platform's status) to see whether
 // Riot takes the key. It returns ErrAuth if it doesn't.
 func (c *Client) CheckKey(ctx context.Context) error {

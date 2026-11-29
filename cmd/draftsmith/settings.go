@@ -36,6 +36,10 @@ type syncControl struct {
 
 	readyOnce sync.Once
 	ready     chan struct{} // closed once the index has games to suggest from
+
+	// afterSync, if set, runs after each sync and reindex (serve reads
+	// lobby standings for the new games then).
+	afterSync func()
 }
 
 func newSyncControl() *syncControl {

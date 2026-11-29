@@ -23,6 +23,26 @@
 </form>
 
 {{template "results" .}}
+{{if .Mates}}
+<section class="card mates">
+  <h2>Played with before</h2>
+  <p class="muted">Players in more than one of your games, from your side: your record with them on your team, and against them.</p>
+  <div class="scroll">
+  <table class="tbl">
+    <thead><tr><th>Player</th><th class="r">Games</th><th class="r">Together</th><th class="r">Against</th><th class="r">Last</th></tr></thead>
+    <tbody>
+    {{range .Mates}}<tr>
+      <td><strong>{{.RiotID}}</strong></td>
+      <td class="r">{{.Games}}</td>
+      <td class="r">{{if .WithGames}}<span class="{{if gt .WithWins .WithLosses}}pos{{else if lt .WithWins .WithLosses}}neg{{end}}">{{.WithWins}}-{{.WithLosses}}</span>{{else}}<span class="muted">-</span>{{end}}</td>
+      <td class="r">{{if .VsGames}}<span class="{{if gt .VsWins .VsLosses}}pos{{else if lt .VsWins .VsLosses}}neg{{end}}">{{.VsWins}}-{{.VsLosses}}</span>{{else}}<span class="muted">-</span>{{end}}</td>
+      <td class="r muted">{{ago .Last}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table>
+  </div>
+</section>
+{{end}}
 {{end}}
 
 {{define "results"}}

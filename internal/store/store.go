@@ -7,6 +7,9 @@
 //	timelines/<matchId>.json.gz raw timeline responses
 //	timelines/<matchId>.missing marker for timelines Riot no longer has
 //	ranks/<puuid>/<date>.json   daily snapshot of an account's league-v4 standings
+//	ranks/<puuid>/log.jsonl     every standing seen, with the time (for LP per game)
+//	lobby/<matchId>.json        every player's standings around one of my games
+//	cache/matches/<id>.json.gz  other players' games read while scouting (pruned)
 //	meta/<key>.json             cached OP.GG responses
 //
 // Raw responses are kept untouched so new stats can be computed later

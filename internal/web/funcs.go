@@ -153,10 +153,12 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("%d%s", n, suffix)
 	},
-	"add":  func(a, b int) int { return a + b },
-	"sub":  func(a, b int) int { return a - b },
-	"q":    url.QueryEscape,
-	"path": func(s string) string { return url.PathEscape(s) },
+	"add": func(a, b int) int { return a + b },
+	// skillKey is Q, W, E or R for a slot 0-3.
+	"skillKey": func(slot int) string { return skillKeys[slot] },
+	"sub":      func(a, b int) int { return a - b },
+	"q":        url.QueryEscape,
+	"path":     func(s string) string { return url.PathEscape(s) },
 	"initials": func(name string) string {
 		r := []rune(champName(name))
 		if len(r) > 2 {

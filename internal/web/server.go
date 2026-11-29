@@ -366,6 +366,15 @@ func (s *Server) account(r *http.Request) *Account {
 
 // puuid is the selected account's PUUID, "" for all of them (a
 // db.GameFilter's Account).
+// myPUUIDs lists every tracked account's PUUID.
+func (s *Server) myPUUIDs() []string {
+	var out []string
+	for _, a := range s.accts() {
+		out = append(out, a.PUUID)
+	}
+	return out
+}
+
 func (s *Server) puuid(r *http.Request) string {
 	if a := s.account(r); a != nil {
 		return a.PUUID

@@ -132,6 +132,14 @@ func cmdServe(ctx context.Context, args []string) error {
 		}()
 	}
 
+	// Other players' standings for my games: after each sync, and slowly
+	// for older games.
+	lobbies := newLobbyFetcher(ctl, s, d, logger)
+	if !ctl.off {
+		ctl.afterSync = lobbies.wake
+		go lobbies.run(ctx)
+	}
+
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		if *app && isDraftsmith(*addr) {
@@ -193,6 +201,7 @@ func cmdServe(ctx context.Context, args []string) error {
 					onPhase(p)
 				}
 				srv.WatchPhase(p)
+				lobbies.busy.Store(p == lcu.PhaseChampSelect || inGame(p))
 				switch {
 				case inGame(p) && stopGame == nil:
 					var gctx context.Context
@@ -343,6 +352,9 @@ func syncOnce(ctx context.Context, ctl *syncControl, sy *syncer, s *store.Store,
 	}
 	if err != nil {
 		logger.Printf("sync failed: %v", err)
+	}
+	if ctl.afterSync != nil {
+		ctl.afterSync()
 	}
 	rejected := errors.Is(err, riot.ErrAuth)
 	srv.SetStatus(func(s *web.Status) {

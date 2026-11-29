@@ -57,6 +57,15 @@
      score. Takes an analysis.PlayerLine with DSRank set. */}}
 {{define "dsScore"}}<span class="ds" data-tip="DS score {{num .DSScore 1}}, {{ordinal .DSRank}} of 10&#10;{{if eq .Award "MVP"}}Best on the winning team{{else if eq .Award "SVP"}}Best on the losing team{{else}}Rated on KDA, kill share, damage, gold, lane gold, CS and vision{{end}}"><b class="dsb{{if .Award}} {{lower .Award}}{{end}}">{{if .Award}}{{.Award}}{{else}}{{ordinal .DSRank}}{{end}}</b><span class="ds-score">{{num .DSScore 1}}</span></span>{{end}}
 
+{{/* A player's standing: crest, "E2 45 LP", record on hover. */}}
+{{define "rankChip"}}{{if .}}<span class="rk" data-tip="{{.Label}} {{.LP}} LP&#10;{{.Wins}}W {{.Losses}}L · {{pct .WinRate}} this split"><img class="crest" src="{{rankCrest .Tier}}" alt="" width="18" height="18" loading="lazy"><b>{{.Short}}</b><span class="muted">{{.LP}} LP</span></span>{{else}}<span class="rk muted">Unranked</span>{{end}}{{end}}
+
+{{/* A lobby's average standing. */}}
+{{define "avgRank"}}{{if .}}<span class="avg{{if .Late}} late{{end}}" data-tip="Average of {{.N}} ranked player{{if ne .N 1}}s{{end}}: {{.Label}}{{if .Late}}&#10;Read long after the game, so these are later standings{{end}}"><img class="crest" src="{{rankCrest .Tier}}" alt="" width="16" height="16" loading="lazy">Avg {{.Short}}{{if .Late}}*{{end}}</span>{{end}}{{end}}
+
+{{/* LP the game moved me: "+22 LP". */}}
+{{define "lpDelta"}}{{if .}}<span class="lpd {{if gt .Delta 0}}pos{{else if lt .Delta 0}}neg{{end}}" data-tip="Now {{.After}} {{.LP}} LP">{{if gt .Delta 0}}+{{end}}{{.Delta}} LP</span>{{end}}{{end}}
+
 {{define "matchRow"}}
 <a class="mrow {{if .Remake}}remake{{else if .Win}}win{{else}}loss{{end}}" href="/matches/{{path .MatchID}}">
   <div class="m-result">
@@ -64,6 +73,7 @@
     <span>{{queue .Queue}}</span>
     <span class="muted" title="{{.Start.Format "Mon Jan 2 2006 15:04"}}">{{ago .Start}}</span>
     <span class="muted">{{dur .Minutes}}</span>
+    {{if or .LP .Avg}}<span class="m-rank">{{template "lpDelta" .LP}}{{template "avgRank" .Avg}}</span>{{end}}
   </div>
   <div class="m-champ">
     <span class="cicon">

@@ -19,7 +19,7 @@ import (
 // SchemaVersion is stored in PRAGMA user_version. Bump it whenever the
 // schema or the derived values change; Open then drops and recreates every
 // table and the next Index rebuilds them from the archive.
-const SchemaVersion = 5 // 5: DS score per participant
+const SchemaVersion = 6 // 6: players, lobby ranks, LP per game, builds, team gold, objectives
 
 // FileName is the database file inside the data directory.
 const FileName = "draftsmith.db"
@@ -82,11 +82,13 @@ CREATE TABLE deaths (
 	PRIMARY KEY (match_id, seq)
 );
 
--- Every player's end-of-game line. No names, Riot IDs or PUUIDs: other
--- players are shown as champion + position only.
+-- Every player's end-of-game line. puuid and riot_id stay local (this
+-- file is never committed or exported).
 CREATE TABLE participants (
 	match_id       TEXT NOT NULL REFERENCES games ON DELETE CASCADE,
 	participant_id INTEGER NOT NULL,
+	puuid          TEXT NOT NULL,
+	riot_id        TEXT NOT NULL,
 	team_id        INTEGER NOT NULL,
 	position       TEXT NOT NULL,
 	champion       TEXT NOT NULL,
@@ -108,6 +110,81 @@ CREATE TABLE participants (
 	ds_rank        INTEGER NOT NULL,
 	award          TEXT NOT NULL, -- MVP, SVP or empty
 	PRIMARY KEY (match_id, participant_id)
+);
+CREATE INDEX participants_puuid ON participants (puuid);
+
+-- Purchases, sales and skill points from the timeline.
+CREATE TABLE item_events (
+	match_id       TEXT NOT NULL REFERENCES games ON DELETE CASCADE,
+	participant_id INTEGER NOT NULL,
+	ms             INTEGER NOT NULL,
+	item_id        INTEGER NOT NULL,
+	sold           INTEGER NOT NULL
+);
+CREATE INDEX item_events_match ON item_events (match_id);
+CREATE TABLE skill_events (
+	match_id       TEXT NOT NULL REFERENCES games ON DELETE CASCADE,
+	participant_id INTEGER NOT NULL,
+	ms             INTEGER NOT NULL,
+	slot           INTEGER NOT NULL
+);
+CREATE INDEX skill_events_match ON skill_events (match_id);
+
+-- Both teams' gold per timeline frame, and objectives taken.
+CREATE TABLE team_frames (
+	match_id  TEXT NOT NULL REFERENCES games ON DELETE CASCADE,
+	minute    REAL NOT NULL,
+	blue_gold INTEGER NOT NULL,
+	red_gold  INTEGER NOT NULL,
+	PRIMARY KEY (match_id, minute)
+);
+CREATE TABLE objectives (
+	match_id TEXT NOT NULL REFERENCES games ON DELETE CASCADE,
+	ms       INTEGER NOT NULL,
+	team_id  INTEGER NOT NULL,
+	kind     TEXT NOT NULL,
+	sub      TEXT NOT NULL
+);
+CREATE INDEX objectives_match ON objectives (match_id);
+
+-- Every player's standings around one of my games (store.Lobby). Not tied
+-- to games: a game reindexed keeps them.
+CREATE TABLE lobbies (
+	match_id   TEXT PRIMARY KEY,
+	fetched_ms INTEGER NOT NULL,
+	source     TEXT NOT NULL -- live, sync, backfill
+);
+CREATE TABLE lobby_ranks (
+	match_id TEXT NOT NULL,
+	puuid    TEXT NOT NULL,
+	queue    TEXT NOT NULL, -- RANKED_SOLO_5x5, RANKED_FLEX_SR
+	tier     TEXT NOT NULL,
+	division TEXT NOT NULL,
+	lp       INTEGER NOT NULL,
+	wins     INTEGER NOT NULL,
+	losses   INTEGER NOT NULL,
+	PRIMARY KEY (match_id, puuid, queue)
+);
+
+-- My standings each time they were read (the rank log and daily
+-- snapshots), and the LP each game moved them, where it can be told.
+CREATE TABLE rank_obs (
+	account  TEXT NOT NULL,
+	at_ms    INTEGER NOT NULL,
+	queue    TEXT NOT NULL,
+	tier     TEXT NOT NULL,
+	division TEXT NOT NULL,
+	lp       INTEGER NOT NULL,
+	wins     INTEGER NOT NULL,
+	losses   INTEGER NOT NULL,
+	PRIMARY KEY (account, at_ms, queue)
+);
+CREATE TABLE game_lp (
+	match_id TEXT PRIMARY KEY,
+	delta    INTEGER NOT NULL,
+	tier     TEXT NOT NULL, -- standing after the game
+	division TEXT NOT NULL,
+	lp       INTEGER NOT NULL
 );
 
 -- My and my lane opponent's totals per timeline frame.

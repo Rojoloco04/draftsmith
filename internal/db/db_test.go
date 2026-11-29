@@ -151,8 +151,9 @@ func TestMatchDetail(t *testing.T) {
 	}
 }
 
-// TestNoIdentityStored makes sure no PUUID or Riot ID from the raw match
-// ends up anywhere in the database.
+// TestNoIdentityStored makes sure other players' PUUIDs and Riot IDs only
+// end up where the dashboard shows players (participants, lobby ranks),
+// never in games or the other derived tables.
 func TestNoIdentityStored(t *testing.T) {
 	ctx := context.Background()
 	d, s := setup(t)
@@ -184,7 +185,14 @@ func TestNoIdentityStored(t *testing.T) {
 		tables = append(tables, n)
 	}
 	rows.Close()
+	allowed := map[string]bool{"participants": true, "lobby_ranks": true}
+	if !strings.Contains(dumpTable(t, d.sql, "participants"), secrets[0]) {
+		t.Error("participants should keep each player's PUUID and Riot ID")
+	}
 	for _, tbl := range tables {
+		if allowed[tbl] {
+			continue
+		}
 		dump := dumpTable(t, d.sql, tbl)
 		for _, sec := range secrets {
 			if strings.Contains(dump, sec) {
