@@ -545,6 +545,11 @@ td.items img, td.items .slot { margin-right: 3px; }
 
 .foot { color: var(--muted); font-size: .78rem; padding-top: 18px; padding-bottom: 32px; margin-top: 28px;
   background: linear-gradient(var(--line), var(--line)) center top / calc(100% - 32px) 1px no-repeat; }
+.foot .ver { float: right; margin-left: 12px; color: var(--muted); text-decoration: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.foot .ver:hover { color: var(--heading); }
+.about-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.about-list dt { color: var(--muted); }
+.about-list dd { margin: 0; font-variant-numeric: tabular-nums; }
 
 .htmx-request #results, #results.htmx-request { opacity: .55; transition: opacity .2s; }
 

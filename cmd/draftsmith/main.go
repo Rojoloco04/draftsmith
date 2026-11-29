@@ -28,8 +28,6 @@ import (
 	"github.com/rojoloco04/draftsmith/internal/store"
 )
 
-const version = "0.1.0"
-
 const usage = `draftsmith: ranked League of Legends stats from your own match archive
 
 Usage:
@@ -94,7 +92,7 @@ func main() {
 	case "meta":
 		err = cmdMeta(ctx, os.Args[2:])
 	case "version":
-		fmt.Println("draftsmith", version)
+		fmt.Println(versionLine())
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:

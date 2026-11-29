@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeSettings is a SettingsStore in memory.
@@ -197,4 +198,34 @@ func TestStatusLeft(t *testing.T) {
 	if p := (Status{Total: 400, Done: 40}).Percent(); p != 10 {
 		t.Errorf("percent %d", p)
 	}
+}
+
+func TestVersionLabel(t *testing.T) {
+	date := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local)
+	cases := []struct {
+		v    Version
+		want string
+	}{
+		{Version{}, ""},
+		{Version{Number: "0.2.0"}, "v0.2.0"},
+		{Version{Number: "0.2.0", Date: date}, "v0.2.0 · Nov 29, 2026"},
+		{Version{Number: "0.2.0", Date: date, Dev: true}, "v0.2.0-dev · Nov 29, 2026"},
+	}
+	for _, c := range cases {
+		if got := c.v.Label(); got != c.want {
+			t.Errorf("%+v: got %q, want %q", c.v, got, c.want)
+		}
+	}
+}
+
+func TestVersionShown(t *testing.T) {
+	srv, _, ts := newEmptyApp(t)
+	_, body := get(t, ts, "/settings")
+	if strings.Contains(body, `class="ver"`) || strings.Contains(body, `id="about"`) {
+		t.Error("no version set, but the page shows one")
+	}
+	srv.SetVersion(Version{Number: "0.2.0", Date: time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local), Commit: "abc1234"})
+	_, body = get(t, ts, "/settings")
+	expect(t, body, `<a class="ver" href="/settings#about" title="Draftsmith 0.2.0, commit abc1234">v0.2.0 · Nov 29, 2026</a>`,
+		`id="about"`, "<dd>0.2.0</dd>", "<code>abc1234</code>")
 }

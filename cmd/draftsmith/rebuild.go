@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,13 +29,15 @@ func exePath() (string, error) {
 }
 
 // rebuildIfChanged runs when the exe starts with no command from its
-// source checkout. It builds the source to a scratch file and, only if
-// that differs from the running exe, swaps it in (the running exe moves
-// aside to <name>~, since Windows can't overwrite a running program) and
-// reports true: the caller then starts the new build. An unchanged build
-// is thrown away, so nothing is renamed. Anything that stops it (no Go on
-// PATH, a compile error) is reported and the current binary carries on,
-// so a broken edit never stops a game.
+// source checkout. A build takes seconds (longer on a cold start), so it
+// only builds when a source file is newer than the exe; a normal start
+// costs one walk of the source tree. Then it builds to a scratch file and
+// swaps that in (the running exe moves aside to <name>~, since Windows
+// can't overwrite a running program), so the exe is newer than the source
+// again and the next start skips the build. It reports true only when the
+// new build differs: the caller then starts it. Anything that stops it (no
+// Go on PATH, a compile error) is reported and the current binary carries
+// on, so a broken edit never stops a game.
 func rebuildIfChanged(out io.Writer) bool {
 	if os.Getenv(rebuiltEnv) != "" {
 		return false
@@ -47,13 +50,17 @@ func rebuildIfChanged(out io.Writer) bool {
 	if !isCheckout(dir) {
 		return false
 	}
+	fi, err := os.Stat(exe)
+	if err != nil || !sourceNewer(dir, fi.ModTime()) {
+		return false
+	}
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		fmt.Fprintln(out, "not checking for code changes: Go isn't on PATH")
 		return false
 	}
 
-	fmt.Fprintln(out, "checking for code changes...")
+	fmt.Fprintln(out, "the code changed since this exe was built: rebuilding...")
 	fresh := strings.TrimSuffix(exe, ".exe") + ".new.exe"
 	defer os.Remove(fresh) // gone once renamed, or if anything fails
 	build := exec.Command(goBin, "build", "-o", fresh, "./cmd/draftsmith")
@@ -64,9 +71,7 @@ func rebuildIfChanged(out io.Writer) bool {
 	}
 	before, err1 := fileHash(exe)
 	after, err2 := fileHash(fresh)
-	if err1 != nil || err2 != nil || before == after {
-		return false
-	}
+	changed := err1 != nil || err2 != nil || before != after
 	old := exe + "~"
 	os.Remove(old)
 	if err := os.Rename(exe, old); err != nil {
@@ -78,8 +83,52 @@ func rebuildIfChanged(out io.Writer) bool {
 		fmt.Fprintf(out, "rebuilt, but couldn't put the new exe in place: %v\n", err)
 		return false
 	}
-	fmt.Fprintln(out, "code changed: rebuilt, starting the new version")
+	if !changed {
+		// Same program (a comment or test changed). It's in place with
+		// a fresh mtime, so the next start won't build again.
+		return false
+	}
+	fmt.Fprintln(out, "rebuilt, starting the new version")
 	return true
+}
+
+// sourceNewer reports whether a file the build reads (go.mod, go.sum, or
+// anything under cmd/ or internal/ apart from tests) changed after built.
+// git checkout and pull give the files they write the current time, so
+// pulled changes count too.
+func sourceNewer(dir string, built time.Time) bool {
+	newer := false
+	check := func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // unreadable: skip it
+		}
+		if d.IsDir() {
+			if d.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), "_test.go") {
+			return nil
+		}
+		if info, err := d.Info(); err == nil && info.ModTime().After(built) {
+			newer = true
+			return filepath.SkipAll
+		}
+		return nil
+	}
+	for _, f := range []string{"go.mod", "go.sum"} {
+		if fi, err := os.Stat(filepath.Join(dir, f)); err == nil && fi.ModTime().After(built) {
+			return true
+		}
+	}
+	for _, sub := range []string{"cmd", "internal"} {
+		filepath.WalkDir(filepath.Join(dir, sub), check)
+		if newer {
+			return true
+		}
+	}
+	return false
 }
 
 // removeOldExe deletes the <name>~ a rebuild left. The old process may

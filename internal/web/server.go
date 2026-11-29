@@ -102,6 +102,7 @@ type Server struct {
 	refresh  func() bool
 	settings SettingsStore
 	theme    string
+	version  Version
 	cs       champSelect
 	// importRunes, if set, puts a rune page in the League client.
 	importRunes RuneImporter
@@ -148,6 +149,54 @@ func (s *Server) SetTheme(theme string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.theme = theme
+}
+
+// Version is the running build, shown in the footer and on settings.
+type Version struct {
+	Number string    // "0.2.0"
+	Date   time.Time // when this build's code was last changed; zero if unknown
+	Commit string    // short commit hash; "" outside a git build
+	Dev    bool      // built with uncommitted changes
+}
+
+// Label is the footer's form: "v0.2.0 · Nov 29, 2026".
+func (v Version) Label() string {
+	if v.Number == "" {
+		return ""
+	}
+	l := "v" + v.Number
+	if v.Dev {
+		l += "-dev"
+	}
+	if !v.Date.IsZero() {
+		l += " · " + v.Date.Local().Format("Jan 2, 2006")
+	}
+	return l
+}
+
+// Title is the footer link's tooltip.
+func (v Version) Title() string {
+	t := "Draftsmith " + v.Number
+	if v.Commit != "" {
+		t += ", commit " + v.Commit
+	}
+	if v.Dev {
+		t += " with uncommitted changes"
+	}
+	return t
+}
+
+// SetVersion records the running build.
+func (s *Server) SetVersion(v Version) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.version = v
+}
+
+func (s *Server) getVersion() Version {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.version
 }
 
 // Theme is the theme picked in settings, "" for the system's.
@@ -248,7 +297,8 @@ type Base struct {
 	Rank *db.RankSnapshot
 	// Theme is "dark" or "light" when picked in settings, "" to follow
 	// the system.
-	Theme string
+	Theme   string
+	Version Version
 }
 
 type queueOpt struct {
@@ -277,7 +327,7 @@ func (s *Server) base(r *http.Request, title, nav string) Base {
 	acct := s.account(r)
 	b := Base{
 		Title: title, Nav: nav, Path: r.URL.Path, RiotID: "All accounts", Account: acct, Accounts: s.accts(),
-		Queue: queueFrom(r), Queues: queueOpts, Theme: s.Theme(),
+		Queue: queueFrom(r), Queues: queueOpts, Theme: s.Theme(), Version: s.getVersion(),
 		Status: s.getStatus(), Sync: s.syncView(false), Now: time.Now(),
 	}
 	if acct != nil {

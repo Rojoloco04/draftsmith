@@ -93,6 +93,17 @@
     {{if eq .Section "options"}}{{template "setMsg" .}}{{end}}
   </section>
 
+  {{with .Version}}{{if .Number}}
+  <section class="card set-card" id="about">
+    <h2>About</h2>
+    <dl class="about-list">
+      <dt>Version</dt><dd>{{.Number}}{{if .Dev}} <span class="muted">with uncommitted changes</span>{{end}}</dd>
+      {{if not .Date.IsZero}}<dt>Updated</dt><dd>{{.Date.Local.Format "Jan 2, 2006 3:04 PM"}}</dd>{{end}}
+      {{with .Commit}}<dt>Commit</dt><dd><code>{{.}}</code></dd>{{end}}
+    </dl>
+  </section>
+  {{end}}{{end}}
+
   {{with .Settings.File}}<p class="note">Saved in {{.}}, next to Draftsmith.</p>{{end}}
 </div>
 {{end}}

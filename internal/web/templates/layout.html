@@ -49,6 +49,7 @@
     {{if .LastError}}<span class="neg">Last sync failed: {{.LastError}}</span>{{end}}
   {{end}}
   Data from the Riot API. Icons from Data Dragon and CommunityDragon. Draftsmith isn't endorsed by Riot Games.
+  {{with .Version.Label}}<a class="ver" href="/settings#about" title="{{$.Version.Title}}">{{.}}</a>{{end}}
 </footer>
 </body>
 </html>{{end}}
