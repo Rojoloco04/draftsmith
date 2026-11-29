@@ -27,6 +27,8 @@ var (
 	procSendMessageW                 = user32.NewProc("SendMessageW")
 	procShowWindow                   = user32.NewProc("ShowWindow")
 	procSetForegroundWindow          = user32.NewProc("SetForegroundWindow")
+	procAllowSetForegroundWindow     = user32.NewProc("AllowSetForegroundWindow")
+	procIsIconic                     = user32.NewProc("IsIconic")
 	procMessageBoxW                  = user32.NewProc("MessageBoxW")
 	procCreateIconFromResourceEx     = user32.NewProc("CreateIconFromResourceEx")
 	procGetDpiForSystem              = user32.NewProc("GetDpiForSystem")
@@ -40,6 +42,7 @@ const (
 	iconSmall               = 0
 	iconBig                 = 1
 	swShow                  = 5
+	swRestore               = 9
 	mbIconError             = 0x10
 	dpiPerMonitorAwareV2    = -4
 	coinitApartmentThreaded = 2
@@ -133,11 +136,38 @@ func Run(ctx context.Context, o Options) error {
 	procSetForegroundWindow.Call(hwnd)
 
 	stop := context.AfterFunc(ctx, func() { wv.Dispatch(wv.Terminate) })
+	done := make(chan struct{})
+	if o.Focus != nil {
+		go func() {
+			for {
+				select {
+				case <-done:
+					return
+				case <-o.Focus:
+					wv.Dispatch(func() {
+						if r, _, _ := procIsIconic.Call(hwnd); r != 0 {
+							procShowWindow.Call(hwnd, swRestore)
+						}
+						procShowWindow.Call(hwnd, swShow)
+						procSetForegroundWindow.Call(hwnd)
+					})
+				}
+			}
+		}()
+	}
 	wv.Run()
+	close(done)
 	stop()
 	wv.Destroy()
 	logger.Printf("app window closed")
 	return nil
+}
+
+// AllowForeground lets another process (the running copy of the app)
+// bring its window to the front: Windows only lets the process the user
+// just started do that.
+func AllowForeground() {
+	procAllowSetForegroundWindow.Call(^uintptr(0)) // ASFW_ANY
 }
 
 // setTitleBar colors the window frame for a theme. Windows 10 only takes

@@ -53,6 +53,13 @@ func cmdServe(ctx context.Context, args []string) error {
 	logger := log.New(logOut, "", log.LstdFlags)
 	ctx, quit := context.WithCancel(ctx)
 	defer quit()
+	if *app {
+		// Before the archive or index is touched: another copy may be
+		// using them.
+		if done, err := takeOver(*addr, logger); done {
+			return err
+		}
+	}
 
 	s, err := store.Open(c.data)
 	if err != nil {
@@ -111,6 +118,21 @@ func cmdServe(ctx context.Context, args []string) error {
 	})
 	srv.SetTheme(os.Getenv("DRAFTSMITH_THEME"))
 	srv.SetVersion(buildVersion())
+	// A later start of the app shows this window, or replaces this copy.
+	focus := make(chan struct{}, 1)
+	ctrl := web.AppControl{Build: versionLine(), Quit: func() {
+		logger.Printf("another copy of Draftsmith is taking over")
+		quit()
+	}}
+	if *app {
+		ctrl.Show = func() {
+			select {
+			case focus <- struct{}{}:
+			default:
+			}
+		}
+	}
+	srv.SetAppControl(ctrl)
 	srv.SetSettings(&settingsBackend{
 		envPath: envFile(), c: c, rate: *rate, timelines: !*noTimelines, overlay: !*noOverlay,
 		store: s, db: d, srv: srv, ctl: ctl, logger: logger,
@@ -154,7 +176,7 @@ func cmdServe(ctx context.Context, args []string) error {
 		if *app && isDraftsmith(*addr) {
 			// Already running (a second double-click): open another
 			// window on it rather than failing.
-			return appWindow(ctx, "http://"+*addr, logger)
+			return appWindow(ctx, "http://"+*addr, logger, nil)
 		}
 		return err
 	}
@@ -270,7 +292,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	switch {
 	case *app:
 		go func() {
-			if err := appWindow(ctx, url, logger); err != nil {
+			if err := appWindow(ctx, url, logger, focus); err != nil {
 				logger.Printf("app window: %v; opening the browser instead", err)
 				if err := openBrowser(url); err != nil {
 					logger.Printf("couldn't open a browser: %v", err)

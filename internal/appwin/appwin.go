@@ -29,4 +29,8 @@ type Options struct {
 	// DataDir holds WebView2's profile (cache, cookies).
 	DataDir string
 	Log     *log.Logger
+	// Focus, if set, brings the window to the front (restoring it if
+	// minimized) each time it receives: a second launch of the app shows
+	// this window rather than opening another.
+	Focus <-chan struct{}
 }

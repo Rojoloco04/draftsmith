@@ -9,3 +9,6 @@ func Run(context.Context, Options) error { return ErrUnsupported }
 
 // Alert does nothing; callers print the message too.
 func Alert(title, msg string) {}
+
+// AllowForeground does nothing outside Windows.
+func AllowForeground() {}

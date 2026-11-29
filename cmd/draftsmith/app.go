@@ -23,10 +23,10 @@ var logOut io.Writer = os.Stdout
 
 // appWindow shows url in Draftsmith's own window and returns when the
 // window closes (or ctx ends).
-func appWindow(ctx context.Context, url string, logger *log.Logger) error {
+func appWindow(ctx context.Context, url string, logger *log.Logger, focus <-chan struct{}) error {
 	return appwin.Run(ctx, appwin.Options{
 		URL: url, Title: "Draftsmith", Width: 1280, Height: 860, Icon: appIcon, Log: logger,
-		Theme: os.Getenv("DRAFTSMITH_THEME"),
+		Theme: os.Getenv("DRAFTSMITH_THEME"), Focus: focus,
 	})
 }
 
