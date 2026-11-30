@@ -372,8 +372,7 @@ type matchData struct {
 	// Builds are my and my lane opponent's purchases and skill order.
 	Builds     []buildView
 	TeamGold   template.HTML
-	Objectives []objMark
-	ObjCounts  []objCount
+	Objectives objStrip
 }
 
 type team struct {
@@ -469,9 +468,12 @@ func (s *Server) match(w http.ResponseWriter, r *http.Request) {
 			d.Builds = append(d.Builds, newBuildView(det.Timeline, *d.Opp))
 		}
 	}
-	if !g.Remake {
-		d.TeamGold = teamGoldChart(det.Timeline, d.Me.TeamID)
-		d.Objectives, d.ObjCounts = objectiveStrip(det.Timeline, d.Me.TeamID, g.Minutes)
+	if len(d.Builds) > 0 {
+		items.await(ctx, g.Patch, 3*time.Second) // item names for the build's tooltips
+	}
+	if c, ok := teamGoldChart(det.Timeline, d.Me.TeamID); ok && !g.Remake {
+		d.TeamGold = c.SVG()
+		d.Objectives = objectiveStrip(det.Timeline, d.Me.TeamID, c.XPercent)
 	}
 
 	if len(det.Lane) > 1 && !g.Remake { // a remake's minute or two says nothing

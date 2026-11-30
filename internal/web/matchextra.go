@@ -2,8 +2,6 @@ package web
 
 import (
 	"fmt"
-	"html/template"
-	"math"
 	"strings"
 
 	"github.com/rojoloco04/draftsmith/internal/analysis"
@@ -16,6 +14,21 @@ type playerView struct {
 	analysis.PlayerLine
 	Rank *db.PlayerRank
 	Mate *db.Mate // set when we've shared another game
+}
+
+// MateLabel is the badge for someone in more than one of my games: how
+// often, and on which side when it's always the same one.
+func (p playerView) MateLabel() string {
+	m := p.Mate
+	switch {
+	case m == nil:
+		return ""
+	case m.VsGames == 0:
+		return fmt.Sprintf("%d games together", m.Games)
+	case m.WithGames == 0:
+		return fmt.Sprintf("%d games against", m.Games)
+	}
+	return fmt.Sprintf("%d games with me", m.Games)
 }
 
 // Name is the Riot ID without the tag, for tight spots.
@@ -119,12 +132,16 @@ var skillKeys = [4]string{"Q", "W", "E", "R"}
 
 // objMark is one objective on the match's strip, placed by time.
 type objMark struct {
-	Left  float64 // percent along the game
+	Left  float64 // percent across the gold chart, lined up with its plot
+	Row   int     // stacked below marks it would overlap
 	Mine  bool
 	Kind  string
 	Glyph string
 	Tip   string
 }
+
+// Top is the mark's offset in its strip, in px.
+func (m objMark) Top() int { return 4 + 20*m.Row }
 
 // objCount is one team's tally of a kind of objective.
 type objCount struct {
@@ -143,8 +160,29 @@ var objName = map[string]string{
 	"atakhan": "Atakhan", "tower": "Tower", "inhibitor": "Inhibitor",
 }
 
-func objectiveStrip(t analysis.Timeline, myTeam int, minutes float64) ([]objMark, []objCount) {
+// objStrip is the objectives under the team gold chart.
+type objStrip struct {
+	Marks  []objMark
+	Rows   int
+	Counts []objCount
+}
+
+// Height is the strip's height in px for its rows.
+func (o objStrip) Height() int { return 6 + 20*max(o.Rows, 1) }
+
+// objGap is how close (in percent of the chart's width) two marks can sit
+// in one row before the later one drops to the next: a mark is 18px, and
+// the chart is about 1000px wide on a desktop.
+const objGap = 2.0
+
+// maxObjRows caps the stacking; past it marks share the last row.
+const maxObjRows = 4
+
+// objectiveStrip places each objective at its time on the chart (pos maps
+// a minute to percent across it).
+func objectiveStrip(t analysis.Timeline, myTeam int, pos func(minute float64) float64) objStrip {
 	var marks []objMark
+	var rowEnd []float64 // the last mark's left in each row
 	counts := map[string]*objCount{}
 	for _, o := range t.Objectives {
 		mine := o.TeamID == myTeam
@@ -156,8 +194,17 @@ func objectiveStrip(t analysis.Timeline, myTeam int, minutes float64) ([]objMark
 		if mine {
 			who = "My team"
 		}
+		left := pos(float64(o.Ms) / 60000)
+		row := 0
+		for row < len(rowEnd) && left-rowEnd[row] < objGap && row < maxObjRows-1 {
+			row++
+		}
+		if row == len(rowEnd) {
+			rowEnd = append(rowEnd, left)
+		}
+		rowEnd[row] = left
 		marks = append(marks, objMark{
-			Left: math.Min(100, float64(o.Ms)/600/math.Max(minutes, 1)), Mine: mine, Kind: o.Kind, Glyph: objGlyph[o.Kind],
+			Left: left, Row: row, Mine: mine, Kind: o.Kind, Glyph: objGlyph[o.Kind],
 			Tip: fmt.Sprintf("%s · %s took the %s", duration(float64(o.Ms)/60000), who, strings.ToLower(name)),
 		})
 		c := counts[o.Kind]
@@ -177,13 +224,14 @@ func objectiveStrip(t analysis.Timeline, myTeam int, minutes float64) ([]objMark
 			out = append(out, *c)
 		}
 	}
-	return marks, out
+	return objStrip{Marks: marks, Rows: len(rowEnd), Counts: out}
 }
 
-// teamGoldChart draws my team's gold lead over the game.
-func teamGoldChart(t analysis.Timeline, myTeam int) template.HTML {
+// teamGoldChart is my team's gold lead over the game; ok is false
+// without enough frames to draw.
+func teamGoldChart(t analysis.Timeline, myTeam int) (c LineChart, ok bool) {
 	if len(t.Teams) < 2 {
-		return ""
+		return c, false
 	}
 	s := Series{Name: "My team's gold lead", Class: "s1"}
 	last := 0.0
@@ -201,5 +249,5 @@ func teamGoldChart(t analysis.Timeline, myTeam int) template.HTML {
 		xt = append(xt, m)
 	}
 	return LineChart{Title: "Team gold lead", Series: []Series{s}, XTicks: xt, RefY: []float64{0},
-		XFormat: func(v float64) string { return fmt.Sprintf("%.0fm", v) }, YFormat: goldTick, Width: 1160}.SVG()
+		XFormat: func(v float64) string { return fmt.Sprintf("%.0fm", v) }, YFormat: goldTick, Width: 1160}, true
 }

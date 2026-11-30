@@ -104,6 +104,7 @@ type Server struct {
 	theme    string
 	version  Version
 	post     postGame
+	dataMs   int64 // when the index last gained games (Unix ms)
 	app      AppControl
 	cs       champSelect
 	// importRunes, if set, puts a rune page in the League client.
@@ -272,7 +273,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /champ-select/events", s.champSelectEvents)
 	mux.HandleFunc("GET /overlay", s.overlayPage)
 	mux.HandleFunc("POST /champ-select/runes", s.importRunesHandler)
-	mux.HandleFunc("GET /postgame", s.postGameHandler)
+	mux.HandleFunc("GET /updates", s.updatesHandler)
 	mux.HandleFunc("GET /app/info", s.appInfo)
 	mux.HandleFunc("POST /app/{action}", s.appAction)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -369,8 +370,6 @@ func (s *Server) account(r *http.Request) *Account {
 	return nil
 }
 
-// puuid is the selected account's PUUID, "" for all of them (a
-// db.GameFilter's Account).
 // myPUUIDs lists every tracked account's PUUID.
 func (s *Server) myPUUIDs() []string {
 	var out []string
@@ -380,6 +379,8 @@ func (s *Server) myPUUIDs() []string {
 	return out
 }
 
+// puuid is the selected account's PUUID, "" for all of them (a
+// db.GameFilter's Account).
 func (s *Server) puuid(r *http.Request) string {
 	if a := s.account(r); a != nil {
 		return a.PUUID

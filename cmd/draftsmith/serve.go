@@ -56,7 +56,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	if *app {
 		// Before the archive or index is touched: another copy may be
 		// using them.
-		if done, err := takeOver(*addr, logger); done {
+		if done, err := takeOver(ctx, *addr, logger); done {
 			return err
 		}
 	}
@@ -133,6 +133,12 @@ func cmdServe(ctx context.Context, args []string) error {
 		}
 	}
 	srv.SetAppControl(ctrl)
+	// Once the window is gone (closed, or it never opened and a browser
+	// shows the dashboard), a later start can't show it: it opens its own.
+	noWindow := func() {
+		ctrl.Show = nil
+		srv.SetAppControl(ctrl)
+	}
 	srv.SetSettings(&settingsBackend{
 		envPath: envFile(), c: c, rate: *rate, timelines: !*noTimelines, overlay: !*noOverlay,
 		store: s, db: d, srv: srv, ctl: ctl, logger: logger,
@@ -157,6 +163,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	// Other players' standings for my games: after each sync, and slowly
 	// for older games.
 	lobbies := newLobbyFetcher(ctl, s, d, logger)
+	lobbies.onImport = srv.DataChanged
 	// Games in progress: the lobby while it's loading, the summary after.
 	games := newLiveGames(ctl, s, d, m, srv, logger)
 	if !ctl.off {
@@ -292,7 +299,9 @@ func cmdServe(ctx context.Context, args []string) error {
 	switch {
 	case *app:
 		go func() {
-			if err := appWindow(ctx, url, logger, focus); err != nil {
+			err := appWindow(ctx, url, logger, focus)
+			noWindow()
+			if err != nil {
 				logger.Printf("app window: %v; opening the browser instead", err)
 				if err := openBrowser(url); err != nil {
 					logger.Printf("couldn't open a browser: %v", err)
@@ -376,6 +385,7 @@ func syncOnce(ctx context.Context, ctl *syncControl, sy *syncer, s *store.Store,
 		} else if res.Added+res.Updated > 0 {
 			added = res.Added
 			logger.Printf("indexed %d new games (%d updated)", res.Added, res.Updated)
+			srv.DataChanged() // open stats pages reload
 		}
 		srv.SetAccounts(webAccounts(st))
 		if ierr == nil {

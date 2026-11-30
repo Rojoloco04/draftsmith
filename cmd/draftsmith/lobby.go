@@ -33,7 +33,8 @@ type lobbyFetcher struct {
 	logger *log.Logger
 	busy   atomic.Bool
 	kick   chan struct{}
-	// onImport hears that new lobby standings reached the index.
+	// onImport hears that standings for recent games reached the index
+	// (not the slow backfill, which would keep reloading open pages).
 	onImport func()
 }
 
@@ -77,7 +78,7 @@ func (f *lobbyFetcher) pass(ctx context.Context) error {
 	done, late := 0, 0
 	defer func() {
 		if done > 0 {
-			f.importNow(ctx)
+			f.importNow(ctx, false)
 			f.logger.Printf("lobby ranks: read for %d games (%d older ones with today's standings)", done, late)
 		}
 	}()
@@ -130,10 +131,12 @@ func (f *lobbyFetcher) pass(ctx context.Context) error {
 			return err
 		}
 		done++
-		if source == store.LobbyBackfill {
+		if source == store.LobbySync {
+			f.importNow(ctx, true) // a game just played: show its ranks now
+		} else {
 			late++
 			if done%10 == 0 {
-				f.importNow(ctx)
+				f.importNow(ctx, false)
 			}
 			select {
 			case <-ctx.Done():
@@ -145,12 +148,12 @@ func (f *lobbyFetcher) pass(ctx context.Context) error {
 	return nil
 }
 
-func (f *lobbyFetcher) importNow(ctx context.Context) {
+func (f *lobbyFetcher) importNow(ctx context.Context, recent bool) {
 	if err := f.db.ImportLobbies(ctx, f.store); err != nil {
 		f.logger.Printf("lobby ranks: %v", err)
 		return
 	}
-	if f.onImport != nil {
+	if recent && f.onImport != nil {
 		f.onImport()
 	}
 }

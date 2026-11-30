@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rojoloco04/draftsmith/internal/db"
+	"github.com/rojoloco04/draftsmith/internal/lcu"
 	"github.com/rojoloco04/draftsmith/internal/liveclient"
 	"github.com/rojoloco04/draftsmith/internal/ranks"
 	"github.com/rojoloco04/draftsmith/internal/scout"
@@ -29,9 +30,11 @@ type itemCatalog struct {
 	on       bool
 	byVer    map[string]map[int]itemInfo
 	fetching map[string]bool
+	// retryAt holds off another fetch of a version that just failed.
+	retryAt map[string]time.Time
 }
 
-var items = &itemCatalog{byVer: map[string]map[int]itemInfo{}, fetching: map[string]bool{}}
+var items = &itemCatalog{byVer: map[string]map[int]itemInfo{}, fetching: map[string]bool{}, retryAt: map[string]time.Time{}}
 
 // FetchItems turns on reading item names and costs from Data Dragon.
 func FetchItems() {
@@ -50,11 +53,33 @@ func (c *itemCatalog) lookup(id int, patch string) (itemInfo, bool) {
 		it, ok := t[id]
 		return it, ok
 	}
-	if c.on && !c.fetching[ver] {
+	if c.on && !c.fetching[ver] && time.Now().After(c.retryAt[ver]) {
 		c.fetching[ver] = true
 		go c.fetch(ver)
 	}
 	return itemInfo{}, false
+}
+
+// await waits up to d for a patch's table while it's being fetched, so a
+// page's item names don't render as ids on its first view.
+func (c *itemCatalog) await(ctx context.Context, patch string, d time.Duration) {
+	ver := ddVersion(patch)
+	c.lookup(0, patch) // starts the fetch
+	deadline := time.Now().Add(d)
+	for {
+		c.mu.Lock()
+		_, have := c.byVer[ver]
+		busy := c.fetching[ver]
+		c.mu.Unlock()
+		if have || !busy || time.Now().After(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 func (c *itemCatalog) fetch(ver string) {
@@ -63,13 +88,10 @@ func (c *itemCatalog) fetch(ver string) {
 	t, err := fetchItemTable(ctx, ver)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	delete(c.fetching, ver)
 	if err != nil {
-		// Try again on a later lookup, not in a loop.
-		time.AfterFunc(5*time.Minute, func() {
-			c.mu.Lock()
-			delete(c.fetching, ver)
-			c.mu.Unlock()
-		})
+		// Try again on a lookup a while later, not in a loop.
+		c.retryAt[ver] = time.Now().Add(5 * time.Minute)
 		return
 	}
 	c.byVer[ver] = t
@@ -219,6 +241,9 @@ func (s *Server) enrichLive(ctx context.Context, v *csView) {
 		}
 	}
 	if champ == "" {
+		champ = champKey(me.Champion) // the scoreboard has the display name
+	}
+	if champ == "" {
 		return
 	}
 	minute := int(live.GameTime / 60)
@@ -244,8 +269,10 @@ func (s *Server) WatchScout(l scout.Lobby) {
 
 // postGame is the last game archived right after it ended.
 type postGame struct {
-	ID string    `json:"id"`
-	At time.Time `json:"at"`
+	ID string `json:"id"`
+	// Ms is when it was announced (Unix ms): a page loaded after that
+	// has it already.
+	Ms int64 `json:"ms"`
 }
 
 // SetPostGame announces a game just archived after it ended: open pages
@@ -253,17 +280,33 @@ type postGame struct {
 func (s *Server) SetPostGame(matchID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.post = postGame{ID: matchID, At: time.Now()}
+	s.post = postGame{ID: matchID, Ms: time.Now().UnixMilli()}
 }
 
-// postGameHandler tells pages about the latest post-game summary.
-func (s *Server) postGameHandler(w http.ResponseWriter, r *http.Request) {
+// DataChanged tells open pages that the index has new games or standings,
+// so the stats pages reload.
+func (s *Server) DataChanged() {
 	s.mu.Lock()
-	p := s.post
+	defer s.mu.Unlock()
+	s.dataMs = time.Now().UnixMilli()
+}
+
+// updates is what open pages poll for: the latest post-game summary, when
+// the data last changed, and whether a draft or game is on (the champ
+// select page then keeps showing it rather than opening the summary).
+type updates struct {
+	Post postGame `json:"post"`
+	Data int64    `json:"data"`
+	Busy bool     `json:"busy"`
+}
+
+func (s *Server) updatesHandler(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	u := updates{Post: s.post, Data: s.dataMs, Busy: s.cs.phase == lcu.PhaseChampSelect || inGame(s.cs.phase)}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(p)
+	json.NewEncoder(w).Encode(u)
 }
 
 // scoutTeam is one side of the game for the scout card.
@@ -281,7 +324,7 @@ type scoutPlayer struct {
 	RankRow *db.PlayerRank
 	// MasteryText is "M7 · 312k", or "" when unread.
 	MasteryText string
-	Group       int // premade group, for the colored marker
+	Group       int // premade group on this team (1 or 2), for the colored marker
 }
 
 func newScoutTeams(l *scout.Lobby) []scoutTeam {
@@ -292,11 +335,21 @@ func newScoutTeams(l *scout.Lobby) []scoutTeam {
 		if n > 0 {
 			t.AvgTier, t.Avg, t.AvgN = tier, ranks.Short(tier, div), n
 		}
+		// Premade groups are numbered across the lobby; number them
+		// within the team so the two marker colors cover both groups a
+		// team of five can have.
+		groups := map[int]int{}
 		for _, p := range l.Players {
 			if p.Ally != ally {
 				continue
 			}
-			sp := scoutPlayer{Player: p, Group: p.Premade}
+			sp := scoutPlayer{Player: p}
+			if p.Premade > 0 {
+				if groups[p.Premade] == 0 {
+					groups[p.Premade] = len(groups) + 1
+				}
+				sp.Group = groups[p.Premade]
+			}
 			if r := p.Rank(l.Queue); r != nil {
 				sp.RankRow = &db.PlayerRank{Tier: r.Tier, Division: r.Rank, LP: r.LeaguePoints, Wins: r.Wins, Losses: r.Losses}
 			}

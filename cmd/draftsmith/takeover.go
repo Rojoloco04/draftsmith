@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,11 +15,13 @@ import (
 )
 
 // takeOver deals with a copy of Draftsmith already serving addr, before
-// this one touches the archive or index. The same build shows its window
-// and this start ends there (done). Any other build is asked to quit (one
-// too old to be asked is ended), and this one starts in its place: a
-// newer exe never opens a window onto an older server.
-func takeOver(addr string, logger *log.Logger) (done bool, err error) {
+// this one touches the archive or index. The same build shows its window,
+// or, with none (it runs headless, or its window is closing), this start
+// opens a window onto it; either way this start ends there (done). Any
+// other build is asked to quit (one too old to be asked is ended), and
+// this one starts in its place: a newer exe never opens a window onto an
+// older server.
+func takeOver(ctx context.Context, addr string, logger *log.Logger) (done bool, err error) {
 	if !isDraftsmith(addr) {
 		return false, nil
 	}
@@ -32,7 +35,13 @@ func takeOver(addr string, logger *log.Logger) (done bool, err error) {
 				return true, nil
 			}
 		}
-		return false, nil // no window there: serve opens one onto it
+		logger.Printf("already running without a window: opening one onto it")
+		url := "http://" + addr
+		if err := appWindow(ctx, url, logger, nil); err != nil {
+			logger.Printf("app window: %v; opening the browser instead", err)
+			return true, openBrowser(url)
+		}
+		return true, nil
 	}
 	other := info.Build
 	if infoErr != nil {

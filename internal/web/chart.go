@@ -71,8 +71,18 @@ func niceRange(lo, hi float64, n int) (float64, float64, int) {
 	return lo, hi, int(math.Round((hi - lo) / step))
 }
 
-// SVG renders the chart. An empty chart renders nothing.
-func (c LineChart) SVG() template.HTML {
+// chartFrame is a LineChart's layout: the data ranges and where the
+// plot sits in the drawing.
+type chartFrame struct {
+	xmin, xmax, ymin, ymax float64
+	yt                     int
+	labels                 []string
+	padL, plotW            float64
+	w                      int
+}
+
+// frame lays the chart out; ok is false for an empty chart.
+func (c LineChart) frame() (f chartFrame, ok bool) {
 	xmin, xmax := math.Inf(1), math.Inf(-1)
 	ymin, ymax := math.Inf(1), math.Inf(-1)
 	n := 0
@@ -84,7 +94,7 @@ func (c LineChart) SVG() template.HTML {
 		}
 	}
 	if n == 0 {
-		return ""
+		return f, false
 	}
 	for _, r := range c.RefY {
 		ymin, ymax = math.Min(ymin, r), math.Max(ymax, r)
@@ -108,10 +118,6 @@ func (c LineChart) SVG() template.HTML {
 	if yf == nil {
 		yf = func(v float64) string { return fmt.Sprintf("%g", v) }
 	}
-	xf := c.XFormat
-	if xf == nil {
-		xf = func(v float64) string { return fmt.Sprintf("%.0f", v) }
-	}
 
 	// Size the left margin to the widest y label. Ticks are 11px, but 18px
 	// on phones (style.css), where the chart is scaled down; ~10px/char
@@ -127,7 +133,34 @@ func (c LineChart) SVG() template.HTML {
 	if w <= 0 {
 		w = chartW
 	}
-	plotW := float64(w) - padL - padR
+	return chartFrame{xmin: xmin, xmax: xmax, ymin: ymin, ymax: ymax, yt: yt, labels: labels,
+		padL: padL, plotW: float64(w) - padL - padR, w: w}, true
+}
+
+// XPercent is where x falls across the drawing's width, in percent, so
+// HTML laid over or under the chart can line up with it. x outside the
+// data's range is clamped to the plot's edges.
+func (c LineChart) XPercent(x float64) float64 {
+	f, ok := c.frame()
+	if !ok {
+		return 0
+	}
+	x = math.Max(f.xmin, math.Min(f.xmax, x))
+	return (f.padL + (x-f.xmin)/(f.xmax-f.xmin)*f.plotW) / float64(f.w) * 100
+}
+
+// SVG renders the chart. An empty chart renders nothing.
+func (c LineChart) SVG() template.HTML {
+	f, ok := c.frame()
+	if !ok {
+		return ""
+	}
+	xmin, xmax, ymin, ymax := f.xmin, f.xmax, f.ymin, f.ymax
+	yt, labels, padL, plotW, w := f.yt, f.labels, f.padL, f.plotW, f.w
+	xf := c.XFormat
+	if xf == nil {
+		xf = func(v float64) string { return fmt.Sprintf("%.0f", v) }
+	}
 	sx := func(x float64) float64 { return padL + (x-xmin)/(xmax-xmin)*plotW }
 	sy := func(y float64) float64 { return padT + (1-(y-ymin)/(ymax-ymin))*plotH }
 

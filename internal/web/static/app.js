@@ -138,28 +138,62 @@ document.addEventListener("click", function (e) {
   mq.addEventListener("change", report);
 })();
 
-// Post-game: when a game you just played is archived, the champ select
-// page (where the app sits during a game) opens its summary; other pages
-// offer it in a toast.
+// New games: the stats pages (overview, matches, champions) reload when
+// a sync brings new games or standings. When a game you just played is
+// archived, the champ select page (where the app sits during a game)
+// opens its summary unless a new draft or game is already on; other pages
+// offer it in a toast. Times are the server's, on this same PC.
 (function () {
   if (location.pathname === "/overlay") return;
-  var seen = null;
+  var loaded = Date.now();
+  var stats = /^\/(matches|champions(\/[^\/]+)?)?$/.test(location.pathname);
+  var KEY = "ds-postgame"; // a summary to offer once the reload is done
+  var seen = "", waiting = false;
+
+  function summaryURL(id) { return "/matches/" + encodeURIComponent(id); }
+  function toast(id) {
+    var url = summaryURL(id);
+    if (location.pathname === url) return;
+    var old = document.querySelector(".toast");
+    if (old) old.remove();
+    var t = document.createElement("div");
+    t.className = "toast";
+    t.setAttribute("role", "status");
+    t.innerHTML = '<strong>Your game is in.</strong> <a href="' + url + '">See the summary</a> <button type="button" aria-label="Dismiss">×</button>';
+    t.querySelector("button").onclick = function () { t.remove(); };
+    document.body.appendChild(t);
+  }
+  // Don't reload under someone typing in a filter; do it when they leave it.
+  function typing() {
+    var a = document.activeElement;
+    return !document.hidden && a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName);
+  }
+  document.addEventListener("focusout", function () {
+    setTimeout(function () { if (waiting && !typing()) location.reload(); }, 0);
+  });
+
+  try {
+    var pending = sessionStorage.getItem(KEY);
+    if (pending) { sessionStorage.removeItem(KEY); seen = pending; toast(pending); }
+  } catch (e) {}
+
   function check() {
-    fetch("/postgame", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (p) {
-      if (!p || !p.id) { if (seen === null) seen = ""; return; }
-      if (seen === null) { seen = p.id; return; } // already announced before this page
-      if (p.id === seen) return;
-      seen = p.id;
-      var url = "/matches/" + encodeURIComponent(p.id);
-      if (location.pathname === "/champ-select") { location.href = url; return; }
-      var t = document.createElement("div");
-      t.className = "toast";
-      t.setAttribute("role", "status");
-      t.innerHTML = '<strong>Your game is in.</strong> <a href="' + url + '">See the summary</a> <button type="button" aria-label="Dismiss">×</button>';
-      t.querySelector("button").onclick = function () { t.remove(); };
-      document.body.appendChild(t);
+    fetch("/updates", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (u) {
+      var p = u.post || {};
+      var fresh = p.id && p.id !== seen && p.ms >= loaded;
+      if (fresh) seen = p.id;
+      if (fresh && location.pathname === "/champ-select" && !u.busy) { location.href = summaryURL(p.id); return; }
+      if (stats && u.data >= loaded) {
+        if (!typing()) {
+          if (fresh) { try { sessionStorage.setItem(KEY, p.id); } catch (e) {} }
+          location.reload();
+          return;
+        }
+        waiting = true;
+      }
+      if (fresh) toast(p.id);
     }).catch(function () {});
   }
   check();
-  setInterval(check, 15000);
+  setInterval(check, 10000);
 })();

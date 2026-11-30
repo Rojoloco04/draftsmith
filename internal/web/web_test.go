@@ -209,6 +209,13 @@ func TestMatchDetail(t *testing.T) {
 	}
 	// The timeline's build order, skill order, team gold and objectives.
 	expect(t, body, "Build order", `class="skills"`, "Team gold lead", `class="objstrip"`, "lane opponent")
+	// No lobby read for this game: ranks show as unknown, not Unranked.
+	if strings.Contains(body, "Unranked") || strings.Count(body, "haven't been read yet") != 10 {
+		t.Error("players without read ranks show as Unranked")
+	}
+	if strings.Contains(body, `class="m-rankline"`) {
+		t.Error("an empty rank line shows with no LP or lobby")
+	}
 
 	code, _ = get(t, ts, "/matches/NA1_404")
 	if code != 404 {

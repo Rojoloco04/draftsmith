@@ -96,19 +96,20 @@
   </section>
 </div>
 {{end}}{{end}}
-{{if .Scout}}{{template "scoutCard" .}}{{end}}
+{{if or .Scout .Bench .Lanes}}{{template "scoutCard" .}}{{end}}
 {{end}}
 
-{{/* Everyone in the game in progress (csView with Scout set). */}}
+{{/* The game in progress (csView): everyone in it when scouted, and my
+     CS benchmark and the lanes' item gold from the scoreboard. */}}
 {{define "scoutCard"}}{{$patch := .Patch}}
-<section class="card scout" aria-label="Players in this game">
-  {{with .Scout}}<div class="card-head">
-    <h2>Lobby</h2>
-    <span class="muted small scout-stage">{{if eq .Stage "finding"}}<span class="spin"></span>Looking for your game on Riot's side…{{else if eq .Stage "ranks"}}<span class="spin"></span>Reading ranks…{{else if eq .Stage "mastery"}}<span class="spin"></span>Reading champion mastery…{{else if eq .Stage "history"}}<span class="spin"></span>Reading recent games ({{.HistoryRounds}} of 10 each)…{{else if eq .Stage "failed"}}{{.Err}}{{else}}Form and champion record from each player's last 10 ranked games{{end}}</span>
-  </div>{{end}}
+<section class="card scout" aria-label="{{if .Scout}}Players in this game{{else}}This game{{end}}">
+  <div class="card-head">
+    <h2>{{if .Scout}}Lobby{{else}}This game{{end}}</h2>
+    {{with .Scout}}<span class="muted small scout-stage">{{if eq .Stage "finding"}}<span class="spin"></span>Looking for your game on Riot's side…{{else if eq .Stage "ranks"}}<span class="spin"></span>Reading ranks…{{else if eq .Stage "mastery"}}<span class="spin"></span>Reading champion mastery…{{else if eq .Stage "history"}}<span class="spin"></span>Reading recent games ({{.HistoryRounds}} of 10 each)…{{else if eq .Stage "failed"}}{{.Err}}{{else}}Form and champion record from each player's last 10 ranked games{{end}}</span>{{end}}
+  </div>
   {{with .Bench}}<p class="bench"><span class="label">CS at {{.Minute}}:00</span> <strong>{{.CS}}</strong> <strong class="{{if ge .Diff 0.0}}pos{{else}}neg{{end}}">{{signed .Diff 0}}</strong> <span class="muted">vs your usual {{num .UsualCS 0}} on {{champ .Champion}} ({{.Games}} games){{if ge .OppCS 0}} · lane opponent {{.OppCS}}{{end}}</span></p>{{end}}
-  <div class="scout-teams">
-    {{range .ScoutTeams}}
+  {{with .ScoutTeams}}<div class="scout-teams">
+    {{range .}}
     <div class="scout-team {{if .Ally}}ally{{else}}enemy{{end}}">
       <h3><span class="side-dot"></span>{{if .Ally}}Your team{{else}}Enemy team{{end}}{{if .Avg}}<span class="avg"><img class="crest" src="{{rankCrest .AvgTier}}" alt="" width="16" height="16">Avg {{.Avg}}</span>{{end}}</h3>
       {{range .Players}}
@@ -128,7 +129,7 @@
       {{end}}
     </div>
     {{end}}
-  </div>
+  </div>{{end}}
   {{with .Lanes}}
   <div class="lanes">
     <span class="label">Item gold by lane</span>

@@ -212,6 +212,22 @@ func champName(id string) string {
 	return id
 }
 
+// champKey is a champion's Data Dragon id from its display name ("Kai'Sa"
+// is Kaisa, "Wukong" MonkeyKing, "Dr. Mundo" DrMundo).
+func champKey(name string) string {
+	for id, n := range displayNames {
+		if n == name {
+			return id
+		}
+	}
+	return strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\'' || r == '.' || r == '&' {
+			return -1
+		}
+		return r
+	}, name)
+}
+
 // ddVersion maps a game patch ("16.22") to its Data Dragon version.
 func ddVersion(patch string) string {
 	if patch == "" {
