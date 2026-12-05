@@ -23,7 +23,7 @@ python .claude/skills/performance-review/review_data.py --champion Vladimir --ro
 
 Flags: `--queue solo|flex|all`, `--last N`, `--since YYYY-MM-DD`, `--champion` (Riot id, e.g. `MonkeyKing`, `Kaisa`), `--role` (`TOP`, `JUNGLE`, `MIDDLE`, `BOTTOM`, `UTILITY`), `--data DIR`.
 
-It covers: overall numbers (with last 15 vs before, and wins vs losses), roles, champions with adjusted win rate, gold diff at 15 against results, laning diffs at 10, DS score and place distribution, deaths by game phase and named map zone (red side games turned around so my base is always bottom left), and lane matchups.
+It covers: overall numbers (with last 15 vs before, and wins vs losses), roles, champions with adjusted win rate, gold diff at 15 against results, laning diffs at 10, DS score and place distribution, deaths by game phase and named map zone (red side games mirrored so my base is always bottom left and each lane keeps its name), and lane matchups.
 
 If the index doesn't exist, the dashboard hasn't run yet: say so and stop. Don't run `draftsmith sync` (it calls the Riot API) unless I ask.
 

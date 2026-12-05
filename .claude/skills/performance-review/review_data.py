@@ -25,7 +25,7 @@ PHASES = [("Laning", 0, 14), ("Mid game", 14, 25), ("Late game", 25, 1e9)]
 
 
 def zone(x, y):
-    """Names a position seen from my side (red side games turned around)."""
+    """Names a position seen from my side (red side games mirrored onto blue side)."""
     s = x + y
     if x < 3600 and y < 3600:
         return "Own base"
@@ -184,7 +184,7 @@ def main():
               f"of {len(scored)} games.\n")
         print(table(["Place"] + [str(i) for i in range(1, 11)], [["Games"] + [places[i] for i in range(1, 11)]]) + "\n")
 
-    print("## Deaths by phase and zone (my side: red side games turned around)\n")
+    print("## Deaths by phase and zone (my side: red side games mirrored onto blue side)\n")
     deaths = [d for d in db.execute("SELECT match_id, minute, x, y FROM deaths").fetchall() if d["match_id"] in ids]
     if deaths:
         zones = defaultdict(lambda: [0, 0, 0.0])  # deaths, in losses, minute sum
@@ -193,7 +193,7 @@ def main():
             g = by_id[d["match_id"]]
             x, y = float(d["x"]), float(d["y"])
             if g["team_id"] == 200:
-                x, y = EDGE - x, EDGE - y
+                x, y = EDGE - y, EDGE - x  # mirror on the anti-diagonal: a 180 turn would swap top and bot lane
             z = zone(x, y)
             zones[z][0] += 1
             zones[z][1] += 0 if g["win"] else 1
