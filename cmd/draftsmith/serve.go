@@ -40,6 +40,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	noWatch := fs.Bool("no-watch", false, "don't follow the League client (no champ select page, overlay or in-game build)")
 	leagueDir := fs.String("league-dir", env("DRAFTSMITH_LEAGUE_DIR", ""), "League install directory (default: the standard install location)")
 	minGames := fs.Int("min-games", 2, "champ select: suggest only champions with at least this many games in your lane")
+	noAutoRunes := fs.Bool("no-auto-runes", strings.EqualFold(env("DRAFTSMITH_AUTO_RUNES", "on"), "off"), "don't put my locked-in champion's rune page in the client by itself (the Import button still works)")
 	noOverlay := fs.Bool("no-overlay", strings.EqualFold(env("DRAFTSMITH_OVERLAY", "on"), "off"), "don't dock the champ select window beside the League client")
 	open := fs.Bool("open", false, "open the dashboard in your browser once it's up")
 	app := fs.Bool("app", false, "show the dashboard in its own window (closing it stops serve); the browser if that fails")
@@ -200,15 +201,16 @@ func cmdServe(ctx context.Context, args []string) error {
 		if *leagueDir != "" {
 			dirs = []string{*leagueDir}
 		}
-		// Import puts a rune page in the client; it runs only when I press
-		// the button on a rune page.
+		// Import puts a rune page in the client: when I press the button
+		// on a rune page and, unless turned off, my locked-in champion's
+		// page by itself.
 		srv.SetRuneImporter(func(ctx context.Context, page lcu.RunePage) error {
 			creds, err := lcu.Discover(ctx, dirs)
 			if err != nil {
 				return err
 			}
 			return lcu.New(creds).ImportRunes(ctx, page)
-		})
+		}, !*noAutoRunes)
 		go func() {
 			// Suggestions come from the archive; with none yet, wait for
 			// the first sync to bring some.

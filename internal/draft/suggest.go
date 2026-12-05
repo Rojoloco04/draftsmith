@@ -30,6 +30,10 @@ type Input struct {
 	// MinGames is the fewest games on a champion in Position for it to be
 	// suggested. Champions I haven't played there aren't suggested.
 	MinGames int
+	// Include are champions (Riot keys) scored whatever my record on them,
+	// none at all included: my hover or locked pick, so its card still gets
+	// matchups. A taken one is still left out.
+	Include []string
 
 	TierList meta.TierList
 	// Odds are the enemy team's lane odds (Roles).
@@ -108,11 +112,18 @@ func Suggest(in Input) []Suggestion {
 		}
 		st.Add(g)
 	}
+	include := keySet(in.Include)
+	for _, champ := range in.Include {
+		if !containsKey(order, champ) {
+			byChamp[champ] = &analysis.Stats{}
+			order = append(order, champ)
+		}
+	}
 
 	var out []Suggestion
 	for _, champ := range order {
 		st := byChamp[champ]
-		if st.Games < minGames || taken[norm(champ)] {
+		if (st.Games < minGames && !include[norm(champ)]) || taken[norm(champ)] {
 			continue
 		}
 		s := Suggestion{Champion: champ, Games: st.Games, Wins: st.Wins, MetaWinRate: math.NaN(), TeammateHovering: hovered[norm(champ)]}
@@ -163,7 +174,11 @@ func (s Suggestion) Reason(position string, name func(string) string) string {
 		name = func(k string) string { return k }
 	}
 	var parts []string
-	parts = append(parts, fmt.Sprintf("you're %d-%d on it %s", s.Wins, s.Games-s.Wins, meta.PositionName(position)))
+	if s.Games == 0 {
+		parts = append(parts, "you haven't played it "+meta.PositionName(position))
+	} else {
+		parts = append(parts, fmt.Sprintf("you're %d-%d on it %s", s.Wins, s.Games-s.Wins, meta.PositionName(position)))
+	}
 	if s.InMeta {
 		parts = append(parts, fmt.Sprintf("tier %d, %s in Emerald+", s.Meta.Tier, analysis.Pct(s.MetaWinRate)))
 	} else {

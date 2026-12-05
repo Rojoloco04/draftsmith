@@ -122,3 +122,46 @@ func TestSuggestFlexOpponentIsWeighted(t *testing.T) {
 		t.Errorf("flex %v (odds %v), sure %v (odds %v)", flex.Matchup, flex.Opponents[0].Odds, sure.Matchup, sure.Opponents[0].Odds)
 	}
 }
+
+// A champion I've never played in the lane is scored when asked for (my
+// hover), with its matchups, from the meta alone.
+func TestSuggestIncludesUnplayed(t *testing.T) {
+	tl := tierList(t)
+	in := Input{
+		Position: "mid", Games: games("Vladimir", "MIDDLE", 3, 1), Base: 0.5, MinGames: 2, TierList: tl,
+		Odds:     Roles(tl, []string{"Seraphine", "Xayah", "Katarina", "Rengar", "Renekton"}, nil),
+		Matchups: map[string][]meta.Counter{"Galio": galioTable(t)},
+	}
+	for _, s := range Suggest(in) {
+		if s.Champion == "Galio" {
+			t.Fatal("an unplayed champion suggested without being asked for")
+		}
+	}
+	in.Include = []string{"Galio"}
+	var g *Suggestion
+	got := Suggest(in)
+	for i := range got {
+		if got[i].Champion == "Galio" {
+			g = &got[i]
+		}
+	}
+	if g == nil {
+		t.Fatalf("Galio not scored: %+v", got)
+	}
+	gm, _ := tl.Find("Galio", "mid")
+	if g.Games != 0 || math.Abs(g.Personal-gm.WinRate()) > 1e-12 {
+		t.Errorf("unplayed Galio should sit at its meta rate: %+v", g)
+	}
+	if len(g.Opponents) == 0 || g.Opponents[0].Champion != "Katarina" || g.Opponents[0].Games != 4213 || g.Matchup <= 0 {
+		t.Errorf("Galio's matchups missing: %+v", g.Opponents)
+	}
+	if r := g.Reason("mid", nil); !strings.Contains(r, "you haven't played it Mid") || !strings.Contains(r, "into Katarina") {
+		t.Errorf("reason %s", r)
+	}
+	in.Taken = []string{"Galio"}
+	for _, s := range Suggest(in) {
+		if s.Champion == "Galio" {
+			t.Error("a taken champion scored")
+		}
+	}
+}

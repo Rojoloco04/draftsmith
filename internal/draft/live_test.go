@@ -291,3 +291,66 @@ func TestLiveShowsMyHover(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// Hovering a champion I've never played still gets its matchups.
+func TestLiveHoverUnplayed(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	src := testService(t, false)
+	champs, err := src.Champions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID, names, ids := map[int]string{}, map[string]string{}, map[string]int{}
+	for _, c := range champs.List {
+		byID[c.ID] = c.Key
+		names[c.Key] = c.Name
+		ids[c.Key] = c.ID
+	}
+	var (
+		bmu  sync.Mutex
+		last Board
+	)
+	l := &Live{
+		Meta: src, Games: games("Vladimir", "MIDDLE", 3, 1), Base: 0.5, MinGames: 2,
+		Key: func(id int) string { return byID[id] }, Name: func(k string) string { return names[k] },
+		Log: log.New(&syncBuffer{}, "", 0),
+		OnBoard: func(b Board) {
+			bmu.Lock()
+			last = b
+			bmu.Unlock()
+		},
+	}
+	l.Start(ctx)
+	s := loadCaptured(t, "champselect_final.json")
+	for i, turn := range s.Actions {
+		for j, a := range turn {
+			if a.ActorCellID == s.LocalPlayerCellID && a.Type == "pick" {
+				s.Actions[i][j].Completed = false
+			}
+		}
+	}
+	for i, m := range s.MyTeam {
+		if m.CellID == s.LocalPlayerCellID {
+			s.MyTeam[i].ChampionID = ids["Galio"]
+		}
+	}
+	l.Update(s)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		bmu.Lock()
+		b := last
+		bmu.Unlock()
+		if len(b.Picks) > 0 && len(b.Picks[0].Vs) > 0 && b.Picks[0].Vs[0].Games > 0 {
+			p := b.Picks[0]
+			if !p.Mine || p.Name != "Galio" || !p.Scored || p.Games != 0 || p.Vs[0].Name != "Katarina" {
+				t.Errorf("unplayed hover: %+v", p)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("unplayed hover never got matchups: %+v", b.Picks)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}

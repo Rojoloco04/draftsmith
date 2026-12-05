@@ -12,6 +12,7 @@ import (
 	"github.com/rojoloco04/draftsmith/internal/draft"
 	"github.com/rojoloco04/draftsmith/internal/lcu"
 	"github.com/rojoloco04/draftsmith/internal/liveclient"
+	"github.com/rojoloco04/draftsmith/internal/meta"
 	"github.com/rojoloco04/draftsmith/internal/scout"
 )
 
@@ -34,6 +35,9 @@ type champSelect struct {
 	scout *scout.Lobby
 	// changed is closed and replaced on every change, waking every stream.
 	changed chan struct{}
+	// autoSig is the rune page last put in the client during this champ
+	// select (runeSig), and autoMsg what became of it, for the board.
+	autoSig, autoMsg string
 }
 
 // WatchStarted turns the champ select page on. note, if set, says why
@@ -65,6 +69,7 @@ func (s *Server) WatchPhase(phase string) {
 		c.phase = phase
 		if phase != lcu.PhaseChampSelect {
 			c.board, c.have = draft.Board{}, false
+			c.autoSig, c.autoMsg = "", ""
 		}
 		return true
 	})
@@ -83,8 +88,82 @@ func (s *Server) WatchBoard(b draft.Board) {
 			return false
 		}
 		c.board, c.have = b, true
+		s.autoImport(c)
 		return true
 	})
+}
+
+// autoImport puts my locked-in champion's rune page in the client once it
+// has loaded, and again if it changes (the matchup page replacing the
+// usual one when my laner locks in). A page already put there, by hand or
+// by this, isn't sent again, so a page I picked myself afterwards stays
+// unless Draftsmith's changes. Called with s.mu held.
+func (s *Server) autoImport(c *champSelect) {
+	b := c.board
+	if !s.autoRunes || s.importRunes == nil || !b.Locked || len(b.Picks) == 0 || b.Picks[0].RunesState != draft.RunesOK {
+		return
+	}
+	pick := b.Picks[0]
+	sig := runeSig(pick)
+	if sig == c.autoSig {
+		return
+	}
+	c.autoSig, c.autoMsg = sig, "Importing runes…"
+	imp := s.importRunes
+	go func() {
+		s.importMu.Lock()
+		defer s.importMu.Unlock()
+		s.mu.Lock()
+		current := s.cs.autoSig == sig
+		s.mu.Unlock()
+		if !current { // a newer page or champ select took over
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := imp(ctx, clientPage(pick.Runes))
+		msg := "Runes imported" + runesFor(pick)
+		if err != nil {
+			s.log.Printf("auto rune import for %s: %v", pick.Name, err)
+			msg = "Couldn't import runes: " + err.Error()
+			if errors.Is(err, lcu.ErrNoRoom) {
+				msg = sentence(err.Error())
+			}
+		} else {
+			s.log.Printf("imported %s's rune page into the client%s", pick.Name, runesFor(pick))
+		}
+		s.csUpdate(func(c *champSelect) bool {
+			if c.autoSig != sig {
+				return false
+			}
+			if err != nil {
+				c.autoSig = "" // try again on the next update
+			}
+			c.autoMsg = msg
+			return true
+		})
+	}()
+}
+
+// runeSig identifies a pick's rune page, to tell whether it's changed.
+func runeSig(p draft.Pick) string {
+	r := p.Runes
+	return fmt.Sprint(p.Key, r.PrimaryStyle, r.Primary, r.SubStyle, r.Sub, r.StatMods)
+}
+
+// runesFor is " (vs X)" for a matchup page, "" for the usual one.
+func runesFor(p draft.Pick) string {
+	if p.RunesVs.Name != "" {
+		return " (vs " + p.RunesVs.Name + ")"
+	}
+	return ""
+}
+
+// clientPage is OP.GG's rune page as the client takes it.
+func clientPage(r meta.RunePage) lcu.RunePage {
+	page := lcu.RunePage{PrimaryStyle: r.PrimaryStyle, SubStyle: r.SubStyle}
+	page.Perks = append(append(append(page.Perks, r.Primary...), r.Sub...), r.StatMods...)
+	return page
 }
 
 // WatchLive records my champion's state in the game in progress, or why
@@ -109,11 +188,12 @@ func (s *Server) WatchLive(snap liveclient.Snapshot, err error) {
 // RuneImporter puts a rune page in the League client.
 type RuneImporter func(ctx context.Context, page lcu.RunePage) error
 
-// SetRuneImporter turns on the Import button on rune pages.
-func (s *Server) SetRuneImporter(f RuneImporter) {
+// SetRuneImporter turns on the Import button on rune pages and, with auto,
+// importing my locked-in champion's page by itself.
+func (s *Server) SetRuneImporter(f RuneImporter, auto bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.importRunes = f
+	s.importRunes, s.autoRunes = f, auto
 }
 
 // importRunesHeader must be on import requests. A page on another site
@@ -122,7 +202,7 @@ func (s *Server) SetRuneImporter(f RuneImporter) {
 const importRunesHeader = "X-Draftsmith"
 
 // importRunesHandler puts the rune page shown for one champion (form value
-// champ, its Riot key) in the client. It only runs when I press Import.
+// champ, its Riot key) in the client, when I press Import.
 func (s *Server) importRunesHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get(importRunesHeader) != "import" {
 		http.Error(w, "import from the dashboard", http.StatusForbidden)
@@ -151,11 +231,12 @@ func (s *Server) importRunesHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "That rune page isn't on the board any more.", http.StatusNotFound)
 		return
 	}
-	page := lcu.RunePage{PrimaryStyle: pick.Runes.PrimaryStyle, SubStyle: pick.Runes.SubStyle}
-	page.Perks = append(append(append(page.Perks, pick.Runes.Primary...), pick.Runes.Sub...), pick.Runes.StatMods...)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	if err := imp(ctx, page); err != nil {
+	s.importMu.Lock()
+	err := imp(ctx, clientPage(pick.Runes))
+	s.importMu.Unlock()
+	if err != nil {
 		s.log.Printf("rune import for %s: %v", pick.Name, err)
 		msg := "Couldn't import: " + err.Error()
 		if errors.Is(err, lcu.ErrNoRoom) {
@@ -165,6 +246,16 @@ func (s *Server) importRunesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Printf("imported %s's rune page into the client", pick.Name)
+	// Auto import leaves this page alone from here, and the board stops
+	// naming an earlier one.
+	sig := runeSig(*pick)
+	s.csUpdate(func(c *champSelect) bool {
+		if c.autoSig == sig && c.autoMsg == "" {
+			return false
+		}
+		c.autoSig, c.autoMsg = sig, ""
+		return true
+	})
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	fmt.Fprint(w, "Imported")
 }
@@ -216,8 +307,10 @@ type csView struct {
 	// Left is the countdown at render time, in ms (0 for none). The page
 	// counts it down itself between updates.
 	Left int64
-	// CanImport shows the Import button on rune pages.
+	// CanImport shows the Import button on rune pages; AutoRunes says
+	// what auto import did with the locked-in page ("" for nothing yet).
 	CanImport bool
+	AutoRunes string
 	// Scout is everyone in the game in progress; Live the scoreboard;
 	// Lanes each lane's item gold; Bench my CS against my usual.
 	Scout *scout.Lobby
@@ -239,7 +332,7 @@ func (s *Server) csSnapshot() (csView, <-chan struct{}) {
 		s.cs.changed = make(chan struct{})
 	}
 	c := s.cs
-	v := csView{On: c.on, Note: c.note, Phase: c.phase, Have: c.have, Board: c.board, CanImport: s.importRunes != nil}
+	v := csView{On: c.on, Note: c.note, Phase: c.phase, Have: c.have, Board: c.board, CanImport: s.importRunes != nil, AutoRunes: c.autoMsg}
 	patch := ""
 	if c.game != nil {
 		g := *c.game

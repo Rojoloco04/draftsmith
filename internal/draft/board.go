@@ -138,8 +138,8 @@ func (l *Live) board(s lcu.Session, at time.Time, odds RoleOdds) Board {
 	return b
 }
 
-// hoverPick is the card for the champion I'm hovering: scored like a
-// suggestion if I've played it in this lane at all.
+// hoverPick is the card for the champion I'm hovering, scored like a
+// suggestion (with its matchups) even if I've never played it here.
 func (l *Live) hoverPick(champ string, sug []Suggestion, position string, tl meta.TierList, odds RoleOdds, allies []string) Pick {
 	find := func(ss []Suggestion) *Suggestion {
 		for i := range ss {
@@ -152,7 +152,7 @@ func (l *Live) hoverPick(champ string, sug []Suggestion, position string, tl met
 	sg := find(sug)
 	if sg == nil {
 		sg = find(Suggest(Input{Position: position, Games: l.Games, Base: l.Base, TierList: tl, Odds: odds,
-			Matchups: l.tablesFor([]string{champ}, position), Allies: allies}))
+			Matchups: l.tablesFor([]string{champ}, position), Allies: allies, Include: []string{champ}}))
 	}
 	opp := likelyLaner(odds, position)
 	if sg != nil {

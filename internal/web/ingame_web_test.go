@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/rojoloco04/draftsmith/internal/draft"
 	"github.com/rojoloco04/draftsmith/internal/lcu"
@@ -69,7 +71,7 @@ func TestImportRunes(t *testing.T) {
 	srv.SetRuneImporter(func(ctx context.Context, p lcu.RunePage) error {
 		got = append(got, p)
 		return fail
-	})
+	}, false)
 	_, body = get(t, ts, "/champ-select")
 	expect(t, body, `data-import="Galio"`, "Import to client")
 
@@ -152,4 +154,84 @@ func TestLockedBuildFoldsRepeats(t *testing.T) {
 		t.Errorf("Health Potion shown %d times", n)
 	}
 	expect(t, body, `<b class="cnt">2</b>`)
+}
+
+// Locked in, my champion's page goes into the client by itself once it
+// loads, and again only when it changes.
+func TestAutoImportRunes(t *testing.T) {
+	srv, ts := newTestApp(t, nil)
+	srv.WatchStarted("")
+	srv.WatchPhase(lcu.PhaseChampSelect)
+	var (
+		mu  sync.Mutex
+		got []lcu.RunePage
+	)
+	srv.SetRuneImporter(func(ctx context.Context, p lcu.RunePage) error {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, p)
+		return nil
+	}, true)
+	imports := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			mu.Lock()
+			n := len(got)
+			mu.Unlock()
+			if n == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d imports, want %d", n, want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	// Suggestions alone import nothing.
+	srv.WatchBoard(testBoard())
+	time.Sleep(30 * time.Millisecond)
+	imports(0)
+
+	// Locked in while the page loads: still nothing.
+	b := testBoard()
+	b.Picks, b.Locked = b.Picks[:1], true
+	b.Picks[0].RunesState = draft.RunesLoading
+	srv.WatchBoard(b)
+	time.Sleep(30 * time.Millisecond)
+	imports(0)
+
+	b.Picks[0].RunesState = draft.RunesOK
+	srv.WatchBoard(b)
+	imports(1)
+	if p := got[0]; p.PrimaryStyle != 8200 || len(p.Perks) != 9 {
+		t.Errorf("page: %+v", p)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		_, body := get(t, ts, "/champ-select")
+		if strings.Contains(body, "Runes imported") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("board never said the runes were imported")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// The same page again (another board update) isn't re-sent; a new one is.
+	b.Phase = "FINALIZATION"
+	srv.WatchBoard(b)
+	time.Sleep(30 * time.Millisecond)
+	imports(1)
+	b.Picks[0].Runes.StatMods = []int{5008, 5008, 5011}
+	srv.WatchBoard(b)
+	imports(2)
+
+	// A new champ select starts over.
+	srv.WatchPhase("Lobby")
+	srv.WatchPhase(lcu.PhaseChampSelect)
+	srv.WatchBoard(b)
+	imports(3)
 }

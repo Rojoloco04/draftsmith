@@ -276,7 +276,7 @@ func (l *Live) render(s lcu.Session, at time.Time) (view, Board) {
 	if me.ChampionID != 0 && s.Locked(me.CellID) {
 		champ := l.key(me.ChampionID)
 		sug := Suggest(Input{Position: position, Games: l.Games, Base: l.Base, TierList: tl, Odds: odds,
-			Matchups: l.tablesFor([]string{champ}, position), Allies: allies})
+			Matchups: l.tablesFor([]string{champ}, position), Allies: allies, Include: []string{champ}})
 		var forMe *Suggestion
 		for i := range sug {
 			if norm(sug[i].Champion) == norm(champ) {

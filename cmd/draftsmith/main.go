@@ -53,6 +53,7 @@ current directory (the app's Settings page writes it):
   DRAFTSMITH_PLATFORM   na1, euw1, kr, ... (default na1)
   DRAFTSMITH_QUEUES     solo, flex or both (default solo)
   DRAFTSMITH_OVERLAY    off to keep the champ select overlay closed
+  DRAFTSMITH_AUTO_RUNES off to import rune pages only with the Import button
   DRAFTSMITH_THEME      dark or light (default: follow Windows)
   DRAFTSMITH_DATA       archive directory (default ./data)
   DRAFTSMITH_LEAGUE_DIR League install directory, for watch

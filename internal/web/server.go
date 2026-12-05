@@ -107,8 +107,13 @@ type Server struct {
 	dataMs   int64 // when the index last gained games (Unix ms)
 	app      AppControl
 	cs       champSelect
-	// importRunes, if set, puts a rune page in the League client.
+	// importRunes, if set, puts a rune page in the League client;
+	// autoRunes has it do that by itself for my locked-in champion.
 	importRunes RuneImporter
+	autoRunes   bool
+	// importMu runs one import at a time: each deletes and re-adds the
+	// same page in the client.
+	importMu sync.Mutex
 }
 
 // New builds a server over an indexed database of my accounts' games.

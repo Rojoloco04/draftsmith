@@ -58,6 +58,7 @@ draftsmith serve --no-sync                 # just browse the archive
 draftsmith serve --no-meta                 # don't call OP.GG
 draftsmith serve --no-watch                # don't follow the League client (e.g. on another PC)
 draftsmith serve --no-overlay              # champ select page only, no window beside the client
+draftsmith serve --no-auto-runes           # import rune pages only with the Import button
 draftsmith reindex                         # rebuild data/draftsmith.db from the archive
 ```
 
@@ -77,13 +78,13 @@ The repo ships a Claude Code skill, `.claude/skills/performance-review`. Open th
 
 `draftsmith watch` follows the League client on the same PC (it reads the client's local API, which only listens on localhost) and, in champ select, logs the draft and suggestions from your pool. `serve` does the same inside the dashboard: the **Champ select** page updates live over server-sent events with both teams, bans, each enemy's likely lane, your top three picks (estimated win rate from your record, OP.GG's win rate and the likely lane matchup) and OP.GG's rune page for each, or just your champion's once you lock in.
 
-Your own hover always gets a card, with its runes fetched ahead of everything else. Suggestions also weigh your team's comp: a pick that brings magic damage to a mostly AD team (or the reverse), or the team's first tank, scores a little higher, and the board shows your team's damage mix and frontline. Damage type and frontline come from Riot's champion classes in Data Dragon.
+Your own hover always gets a card, with its runes fetched ahead of everything else, and with OP.GG's matchups against the likely lane opponent even if you've never played it (scored from the meta alone). Suggestions also weigh your team's comp: a pick that brings magic damage to a mostly AD team (or the reverse), or the team's first tank, scores a little higher, and the board shows your team's damage mix and frontline. Damage type and frontline come from Riot's champion classes in Data Dragon.
 
-**Import to client** under a rune page puts it in the League client as "Draftsmith Imported" and selects it. Draftsmith keeps just that one page and updates it on every import; it never touches your own pages. The first import needs a free page slot; if every slot is full, delete one or rename one to start with "Draftsmith" and it'll be reused.
+When you lock in, your champion's rune page goes into the League client by itself as "Draftsmith Imported" and is selected, and it's updated if a better page arrives (the matchup page once your laner shows up). A page already imported isn't sent again, so if you switch to one of your own pages afterwards it stays unless Draftsmith's page changes. **Import to client** under any rune page does the same by hand. Draftsmith keeps just that one page and updates it on every import; it never touches your own pages. To import only by hand, start with `--no-auto-runes` or set `DRAFTSMITH_AUTO_RUNES=off`. The first import needs a free page slot; if every slot is full, delete one or rename one to start with "Draftsmith" and it'll be reused.
 
 During the game the page shows your champion's whole OP.GG build: starting items, core paths, boots, options for the 4th to 6th items, other late items, and the skill order. It reads your level and items from the game's Live Client Data API (your champion only), ticks off what you own, and points at the next item and the next skill to level.
 
-Apart from the Import button it only reads. It never hovers, picks or bans, and it shows champions and lanes but never anyone's name.
+Apart from importing rune pages it only reads. It never hovers, picks or bans, and it shows champions and lanes but never anyone's name.
 
 The dashboard has no login, so it only listens where you tell it to and refuses `0.0.0.0`. Keep it on localhost or Tailscale; don't port forward it. Other players appear as champion and position only. Champion, item, rune and summoner spell icons and splash art load from Riot's Data Dragon CDN, and ranked emblems from CommunityDragon (`raw.communitydragon.org`); those URLs carry only ids and tier names. Rune and spell names are embedded from Data Dragon (`internal/web/ddragon`).
 

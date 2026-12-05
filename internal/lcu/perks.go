@@ -35,8 +35,8 @@ var ErrNoRoom = errors.New("no free rune page: delete one in the client, or rena
 
 // ImportRunes puts page in the client as the current rune page, named
 // PageName. It replaces Draftsmith's page (any page whose name starts with
-// PagePrefix) or, if there isn't one, adds it. It only ever runs when I
-// click Import; nothing calls it on its own.
+// PagePrefix) or, if there isn't one, adds it. The dashboard calls it when
+// I press Import, and for my locked-in champion unless auto import is off.
 func (c *Client) ImportRunes(ctx context.Context, page RunePage) error {
 	if len(page.Perks) != 9 || page.PrimaryStyle == 0 || page.SubStyle == 0 {
 		return fmt.Errorf("incomplete rune page (%d runes)", len(page.Perks))

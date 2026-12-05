@@ -70,7 +70,7 @@
   {{end}}
   {{with .Note}}<p class="neg">Suggestions are off: {{period .}}</p>{{end}}
 </section>
-{{else}}{{$left := .Left}}{{$import := .CanImport}}{{with .Board}}{{$patch := .Patch}}
+{{else}}{{$left := .Left}}{{$import := .CanImport}}{{$auto := .AutoRunes}}{{with .Board}}{{$patch := .Patch}}
 <div class="cs-head">
   <div class="cs-phase">
     <span class="label">{{csPhase .Phase}}</span>
@@ -87,7 +87,7 @@
   <section class="cs-picks" aria-label="{{if .Locked}}Your pick{{else}}Suggestions{{end}}">
     {{with .Comp.String}}<p class="cs-comp muted small" title="Your teammates' picks and hovers. Damage type and frontline come from Riot's champion classes; picks that fill a gap score higher."><span class="label">Your team</span> {{.}}</p>{{end}}
     {{with .Note}}<div class="card empty"><p>{{.}}</p></div>{{end}}
-    {{range $i, $p := .Picks}}{{template "pickCard" (dict "P" $p "I" $i "Patch" $patch "Locked" $.Board.Locked "Position" $.Board.Position "Import" $import)}}{{end}}
+    {{range $i, $p := .Picks}}{{template "pickCard" (dict "P" $p "I" $i "Patch" $patch "Locked" $.Board.Locked "Position" $.Board.Position "Import" $import "Auto" $auto)}}{{end}}
   </section>
 
   <section class="cs-team enemy" aria-label="Enemy team">
@@ -163,7 +163,7 @@
 {{end}}
 
 {{/* A suggestion, my hover or my locked pick (dict P draft.Pick, I,
-     Patch, Locked, Position, Import). The first card opens its rune page;
+     Patch, Locked, Position, Import, Auto). The first card opens its rune page;
      the rest fold it. */}}
 {{define "pickCard"}}{{$p := .P}}
 <article class="card cs-pick{{if eq .I 0}} first{{end}}">
@@ -173,7 +173,7 @@
     <div class="cs-pick-name">
       {{if .Locked}}<span class="label">Locked in</span>{{else if $p.Mine}}<span class="label">Your hover</span>{{end}}
       <h2>{{$p.Name}}</h2>
-      {{if $p.Scored}}<span class="muted">You're {{$p.Wins}}-{{sub $p.Games $p.Wins}} on it {{pos .Position}}<span class="cs-meta"><span class="cs-dot"> · </span>{{if $p.InMeta}}{{template "tierBadge" $p.Meta.Tier}} {{pct1 $p.MetaWinRate}} Emerald+{{else}}not on OP.GG's {{pos .Position}} list{{end}}</span></span>
+      {{if $p.Scored}}<span class="muted">{{if $p.Games}}You're {{$p.Wins}}-{{sub $p.Games $p.Wins}} on it {{pos .Position}}{{else}}You haven't played it {{pos .Position}}{{end}}<span class="cs-meta"><span class="cs-dot"> · </span>{{if $p.InMeta}}{{template "tierBadge" $p.Meta.Tier}} {{pct1 $p.MetaWinRate}} Emerald+{{else}}not on OP.GG's {{pos .Position}} list{{end}}</span></span>
       {{else}}<span class="muted">Not in your pool {{pos .Position}} yet.</span>{{end}}
       {{if $p.TeammateHovering}}<span class="tag warn">A teammate is hovering it</span>{{end}}
       {{with $p.CompNote}}<span class="tag comp{{if lt $p.Comp 0.0}} warn{{end}}">{{.}}</span>{{end}}
@@ -206,7 +206,7 @@
       {{if eq $p.RunesState "ok"}}<span class="loadout"><span class="pair runes">{{with $p.Runes.Primary}}{{template "rune" (index . 0)}}{{end}}</span><span class="pair runes">{{template "rune" $p.Runes.SubStyle}}</span></span>{{else if eq $p.RunesState "loading"}}<span class="muted small"><span class="spin"></span>Loading</span>{{else}}<span class="muted small">None on OP.GG</span>{{end}}
     </summary>
     {{if eq $p.RunesState "ok"}}{{template "runePage" (opggRunes $p.Runes)}}
-    {{if .Import}}<div class="rune-import"><button type="button" class="btn" data-import="{{$p.Key}}" title="Puts this page in the client as &quot;Draftsmith Imported&quot; and selects it. Each import updates that one page.">Import to client</button><span class="muted small" data-import-status></span></div>{{end}}
+    {{if .Import}}<div class="rune-import"><button type="button" class="btn" data-import="{{$p.Key}}" title="Puts this page in the client as &quot;Draftsmith Imported&quot; and selects it. Each import updates that one page.">Import to client</button><span class="muted small" data-import-status>{{if .Locked}}{{.Auto}}{{end}}</span></div>{{end}}
     {{else if eq $p.RunesState "loading"}}<p class="muted"><span class="spin"></span>Loading from OP.GG…</p>
     {{else}}<p class="muted">OP.GG has no rune page for it here.</p>{{end}}
   </details>
