@@ -122,7 +122,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.Session = currentSession(sum.Games, time.Now()); d.Session != nil {
 		if lps, err := s.db.GameLPs(r.Context(), d.Session.IDs()); err == nil {
-			d.Session.addLP(lps)
+			ctx := r.Context()
+			d.Session.addLP(lps, func(account, queue string, since time.Time, games int) (int, bool) {
+				delta, ok, err := s.db.LPSpan(ctx, account, queue, since, games)
+				return delta, ok && err == nil
+			})
 		}
 	}
 	s.render(w, r, "overview", "", d)

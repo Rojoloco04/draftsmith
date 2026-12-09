@@ -50,6 +50,13 @@ func testBoard() draft.Board {
 				Vs: []draft.Versus{{Champ: kat, Odds: 0.97, WinRate: math.NaN()}}, RunesState: draft.RunesLoading,
 			},
 		},
+		Counters: []draft.Counters{{
+			Enemy: kat, Odds: 0.97, State: draft.RunesOK,
+			Picks: []draft.CounterPick{
+				{Champ: draft.Champ{Key: "Galio", Name: "Galio"}, WinRate: 0.553, Games: 2210, MyGames: 8, MyWins: 6},
+				{Champ: draft.Champ{Key: "Lissandra", Name: "Lissandra"}, WinRate: 0.541, Games: 1830},
+			},
+		}},
 	}
 }
 
@@ -85,6 +92,7 @@ func TestChampSelectPage(t *testing.T) {
 		"Runes vs Katarina", "Arcane Comet",
 		`class="spell-row cs-spells"`, "<span>Flash</span>", "<span>Teleport</span>", "67% pick vs Katarina",
 		"Vladimir", "not on OP.GG's Mid list", "No matchup data vs Katarina", "Loading from OP.GG",
+		"Counters to</span><strong>Katarina", "55.3%", "Lissandra", "1.8k games", `class="mine"`,
 	)
 
 	srv.WatchPhase("InProgress")

@@ -401,6 +401,61 @@ func rankObs(s *store.Store, puuid string) ([]obs, error) {
 // after a game ends.
 const lpLag = 3 * time.Minute
 
+// lpGames are the games in queue q that can account for the change between
+// readings taken at a and b: those that ended after a, up to b. A sync
+// reads my rank seconds after a game ends and it's usually there already,
+// so a game that ended just before a only counts when nothing ended after
+// it (league-v4 hadn't caught up when a was read).
+func lpGames(games []analysis.Game, q string, a, b time.Time) []analysis.Game {
+	var after, lagged []analysis.Game
+	for _, g := range games {
+		if QueueType(g.Queue) != q {
+			continue
+		}
+		end := g.Start.Add(time.Duration(g.Minutes * float64(time.Minute)))
+		switch {
+		case end.After(a) && !end.After(b):
+			after = append(after, g)
+		case end.After(a.Add(-lpLag)) && !end.After(a):
+			lagged = append(lagged, g)
+		}
+	}
+	if len(after) > 0 {
+		return after
+	}
+	return lagged
+}
+
+// LPSpan is how far an account moved in a queue from its last reading at
+// or before since to its latest one. ok is false unless those readings are
+// exactly games games apart, so a reading not yet taken after the last
+// game (or games missing from the index) doesn't give a wrong total.
+func (d *DB) LPSpan(ctx context.Context, account, queue string, since time.Time, games int) (delta int, ok bool, err error) {
+	read := func(q string, args ...any) (int, int, bool, error) {
+		var tier, div string
+		var lp, w, l int
+		err := d.sql.QueryRowContext(ctx, `SELECT tier, division, lp, wins, losses FROM rank_obs
+			WHERE account = ? AND queue = ?`+q+` ORDER BY at_ms DESC LIMIT 1`, args...).Scan(&tier, &div, &lp, &w, &l)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, 0, false, nil
+		}
+		if err != nil {
+			return 0, 0, false, err
+		}
+		v, ok := ranks.Value(tier, div, lp)
+		return v, w + l, ok, nil
+	}
+	v0, n0, ok0, err := read(` AND at_ms <= ?`, account, queue, since.UnixMilli())
+	if err != nil || !ok0 {
+		return 0, false, err
+	}
+	v1, n1, ok1, err := read(``, account, queue)
+	if err != nil || !ok1 || n1-n0 != games {
+		return 0, false, err
+	}
+	return v1 - v0, true, nil
+}
+
 // computeLP rebuilds rank_obs and game_lp for my accounts. A game gets an
 // LP change when two readings of my standing are one game apart (wins +
 // losses went up by one) and exactly one of my games in that queue ended
@@ -450,14 +505,7 @@ func (d *DB) computeLP(ctx context.Context, s *store.Store, puuids []string) err
 				if !okA || !okB {
 					continue
 				}
-				from, to := seq[i-1].at.Add(-lpLag), seq[i].at
-				var hit []analysis.Game
-				for _, g := range games {
-					end := g.Start.Add(time.Duration(g.Minutes * float64(time.Minute)))
-					if QueueType(g.Queue) == q && end.After(from) && !end.After(to) {
-						hit = append(hit, g)
-					}
-				}
+				hit := lpGames(games, q, seq[i-1].at, seq[i].at)
 				if len(hit) != 1 {
 					continue
 				}

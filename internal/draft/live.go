@@ -273,7 +273,11 @@ func (l *Live) render(s lcu.Session, at time.Time) (view, Board) {
 	}
 
 	// Once I've locked in, only my champion's runes matter.
-	if me.ChampionID != 0 && s.Locked(me.CellID) {
+	locked := me.ChampionID != 0 && s.Locked(me.CellID)
+	if !locked {
+		b.Counters = l.counters(s, odds, position, taken)
+	}
+	if locked {
 		champ := l.key(me.ChampionID)
 		sug := Suggest(Input{Position: position, Games: l.Games, Base: l.Base, TierList: tl, Odds: odds,
 			Matchups: l.tablesFor([]string{champ}, position), Allies: allies, Include: []string{champ}})

@@ -39,6 +39,9 @@ type Board struct {
 	// holds only my champion, with Locked set.
 	Picks  []Pick
 	Locked bool
+	// Counters are the best picks into each locked-in enemy who's likely
+	// my laner, while I haven't locked in.
+	Counters []Counters
 }
 
 // Champ is a champion by Riot key and display name.

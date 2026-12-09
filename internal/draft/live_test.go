@@ -179,6 +179,11 @@ func TestLiveRealChampSelect(t *testing.T) {
 	if !foundKat {
 		t.Errorf("their team: %+v", b.TheirTeam)
 	}
+	// Katarina locked in mid: counters to her, once her table is here.
+	// (The test OP.GG only has Galio's table, so hers comes back empty.)
+	if len(b.Counters) != 1 || b.Counters[0].Enemy.Name != "Katarina" || b.Counters[0].Odds < 0.99 || b.Counters[0].State != RunesNone {
+		t.Fatalf("counters: %+v", b.Counters)
+	}
 	if len(b.MyBans)+len(b.TheirBans) == 0 || b.Phase == "" {
 		t.Errorf("bans %v / %v, phase %q", b.MyBans, b.TheirBans, b.Phase)
 	}

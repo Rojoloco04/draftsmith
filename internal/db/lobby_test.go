@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rojoloco04/draftsmith/internal/analysis"
 	"github.com/rojoloco04/draftsmith/internal/fixture"
 	"github.com/rojoloco04/draftsmith/internal/riot"
 	"github.com/rojoloco04/draftsmith/internal/store"
@@ -122,5 +123,57 @@ func TestLobbyRanksAndMates(t *testing.T) {
 		if m.PUUID == "p6" && (m.VsGames != 11 || m.VsWins == 0) {
 			t.Errorf("p6 is always against me: %+v", m)
 		}
+	}
+}
+
+func TestLPGamesBackToBack(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC)
+	g := func(id string, start time.Time) analysis.Game {
+		return analysis.Game{MatchID: id, Start: start, Minutes: 30, Queue: riot.QueueSoloDuo}
+	}
+	// Two games back to back, each read seconds after it ended.
+	a, b := g("a", t0), g("b", t0.Add(35*time.Minute))
+	games := []analysis.Game{a, b}
+	readA, readB := t0.Add(30*time.Minute+5*time.Second), t0.Add(65*time.Minute+5*time.Second)
+	if hit := lpGames(games, QueueSolo, readA, readB); len(hit) != 1 || hit[0].MatchID != "b" {
+		t.Errorf("game read just before the first reading counted again: %v", hit)
+	}
+	// The first reading came a minute after a ended but league-v4 hadn't
+	// caught up, and nothing ended after it: a is the game.
+	if hit := lpGames([]analysis.Game{a}, QueueSolo, t0.Add(31*time.Minute), t0.Add(90*time.Minute)); len(hit) != 1 || hit[0].MatchID != "a" {
+		t.Errorf("lagged reading: %v", hit)
+	}
+	if hit := lpGames(games, QueueFlex, readA, readB); len(hit) != 0 {
+		t.Errorf("other queue: %v", hit)
+	}
+}
+
+func TestLPSpan(t *testing.T) {
+	ctx := context.Background()
+	d, s := setup(t)
+	day := func(n, hour int) time.Time { return time.Date(2026, 3, 1+n, hour, 0, 0, 0, time.UTC) }
+	for _, o := range []struct {
+		at time.Time
+		e  []riot.LeagueEntry
+	}{
+		{day(1, 19), solo("EMERALD", "IV", 85, 10, 10)},
+		{day(1, 21), solo("EMERALD", "III", 7, 11, 10)},
+		{day(5, 21), solo("EMERALD", "III", 50, 14, 11)},
+	} {
+		if err := s.AppendRankObs(fixture.MePUUID, o.at, o.e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.Index(ctx, s, me); err != nil {
+		t.Fatal(err)
+	}
+	if delta, ok, err := d.LPSpan(ctx, fixture.MePUUID, QueueSolo, day(1, 20), 5); err != nil || !ok || delta != 65 {
+		t.Errorf("span over 5 games: %d %v %v, want +65", delta, ok, err)
+	}
+	if _, ok, _ := d.LPSpan(ctx, fixture.MePUUID, QueueSolo, day(1, 20), 4); ok {
+		t.Error("readings 5 games apart don't cover 4")
+	}
+	if _, ok, _ := d.LPSpan(ctx, fixture.MePUUID, QueueSolo, day(0, 0), 1); ok {
+		t.Error("no reading before the session")
 	}
 }

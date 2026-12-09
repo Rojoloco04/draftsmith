@@ -623,6 +623,16 @@ td.items img, td.items .slot { margin-right: 3px; }
 .cs-vs { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; }
 .cs-vs li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cs-vs .small { margin-left: auto; }
+/* Counters to a locked-in lane opponent. */
+.cc-head { display: flex; align-items: center; gap: 10px; }
+.cc-head > div { display: flex; flex-direction: column; }
+.cc-head > .small { margin-left: auto; }
+.cc-head img { width: 36px; height: 36px; }
+.cc-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.cc-list li { display: flex; align-items: center; gap: 10px; }
+.cc-list li.mine .cc-name { font-weight: 650; }
+.cc-name { flex: 1; min-width: 0; }
+.cc-list .small { width: 88px; text-align: right; }
 .cs-runes { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
 .cs-spells { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 

@@ -86,6 +86,7 @@
 
   <section class="cs-picks" aria-label="{{if .Locked}}Your pick{{else}}Suggestions{{end}}">
     {{with .Comp.String}}<p class="cs-comp muted small" title="Your teammates' picks and hovers. Damage type and frontline come from Riot's champion classes; picks that fill a gap score higher."><span class="label">Your team</span> {{.}}</p>{{end}}
+    {{range .Counters}}{{template "counters" (dict "C" . "Patch" $patch "Position" $.Board.Position)}}{{end}}
     {{with .Note}}<div class="card empty"><p>{{.}}</p></div>{{end}}
     {{range $i, $p := .Picks}}{{template "pickCard" (dict "P" $p "I" $i "Patch" $patch "Locked" $.Board.Locked "Position" $.Board.Position "Import" $import "Auto" $auto)}}{{end}}
   </section>
@@ -278,3 +279,30 @@
   {{end}}
 </div>
 {{end}}{{end}}
+
+{{/* The best picks into a locked-in enemy who's likely my laner (dict C
+     draft.Counters, Patch), from their OP.GG matchup table. */}}
+{{define "counters"}}{{$c := .C}}
+<section class="card cs-counters" aria-label="Counters to {{$c.Enemy.Name}}">
+  <header class="cc-head">
+    <span class="icon" data-initials="{{initials $c.Enemy.Name}}"><img src="{{champImg $c.Enemy.Key $.Patch}}" alt="" width="36" height="36"></span>
+    <div><span class="label">Counters to</span><strong>{{$c.Enemy.Name}}</strong></div>
+    <span class="muted small">{{pct $c.Odds}} your laner</span>
+  </header>
+  {{if eq $c.State "loading"}}<p class="muted small"><span class="spin"></span>Loading {{$c.Enemy.Name}}'s matchups from OP.GG…</p>
+  {{else if eq $c.State "none"}}<p class="muted small">OP.GG has no matchup data for {{$c.Enemy.Name}} {{pos $.Position}}.</p>
+  {{else if not $c.Picks}}<p class="muted small">OP.GG has no available champion that beats {{$c.Enemy.Name}} here.</p>
+  {{else}}
+  <ol class="cc-list">
+    {{range $c.Picks}}
+    <li{{if .MyGames}} class="mine"{{end}}>
+      <span class="icon" data-initials="{{initials .Name}}"><img src="{{champImg .Key $.Patch}}" alt="" width="32" height="32"></span>
+      <span class="cc-name">{{.Name}}{{if .MyGames}} <b class="tag" title="Your record on it in this lane">{{.MyWins}}-{{sub .MyGames .MyWins}}</b>{{end}}</span>
+      <strong class="{{wrClass .WinRate}}">{{pct1 .WinRate}}</strong>
+      <span class="muted small">{{thousands .Games}} games</span>
+    </li>
+    {{end}}
+  </ol>
+  {{end}}
+</section>
+{{end}}

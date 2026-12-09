@@ -56,12 +56,42 @@ func currentSession(games []analysis.Game, now time.Time) *sessionView {
 	return v
 }
 
-// addLP sums the session's known LP changes.
-func (v *sessionView) addLP(lps map[string]db.GameLP) {
+// lpSpan is db.LPSpan: an account's LP change in a queue since a time,
+// if its readings are exactly that many games apart.
+type lpSpan func(account, queue string, since time.Time, games int) (int, bool)
+
+// addLP totals the session's LP. For each account and queue it's the move
+// from the reading before the first game to the latest one, when that
+// spans exactly the session's games; otherwise the sum of the per-game
+// changes that are known.
+func (v *sessionView) addLP(lps map[string]db.GameLP, span lpSpan) {
+	type group struct {
+		account, queue string
+		games          []analysis.Game
+	}
+	var groups []*group
+	by := map[[2]string]*group{}
 	for _, g := range v.Games {
-		if lp, ok := lps[g.MatchID]; ok {
-			v.LP += lp.Delta
-			v.LPGames++
+		k := [2]string{g.Account, db.QueueType(g.Queue)}
+		if by[k] == nil {
+			by[k] = &group{account: k[0], queue: k[1]}
+			groups = append(groups, by[k])
+		}
+		by[k].games = append(by[k].games, g)
+	}
+	for _, gr := range groups {
+		if span != nil {
+			if d, ok := span(gr.account, gr.queue, gr.games[0].Start, len(gr.games)); ok {
+				v.LP += d
+				v.LPGames += len(gr.games)
+				continue
+			}
+		}
+		for _, g := range gr.games {
+			if lp, ok := lps[g.MatchID]; ok {
+				v.LP += lp.Delta
+				v.LPGames++
+			}
 		}
 	}
 }
