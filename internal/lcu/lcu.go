@@ -125,12 +125,17 @@ func Discover(ctx context.Context, dirs []string) (Credentials, error) {
 // processCommandLine returns LeagueClientUx.exe's command line. Go can't
 // read another process's arguments on its own, so this asks PowerShell.
 // The output holds secrets, so it never goes into an error.
+//
+// The watcher polls every few seconds while the client is closed, so
+// PowerShell only starts once the process is there, and with no window.
 func processCommandLine(ctx context.Context) (string, error) {
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" || !processRunning("LeagueClientUx.exe") {
 		return "", ErrNotRunning
 	}
-	out, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-		`(Get-CimInstance Win32_Process -Filter "Name = 'LeagueClientUx.exe'" | Select-Object -First 1).CommandLine`).Output()
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+		`(Get-CimInstance Win32_Process -Filter "Name = 'LeagueClientUx.exe'" | Select-Object -First 1).CommandLine`)
+	hideWindow(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()

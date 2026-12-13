@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -26,7 +27,7 @@ func TestInGameTracking(t *testing.T) {
 	srv.WatchBoard(b)
 	srv.WatchPhase("InProgress")
 
-	_, body := get(t, ts, "/champ-select")
+	_, body := get(t, ts, "/in-game")
 	expect(t, body, "Loading the build from OP.GG")
 
 	// The rune page and build land mid-game.
@@ -38,7 +39,7 @@ func TestInGameTracking(t *testing.T) {
 	srv.WatchBoard(other)
 
 	srv.WatchLive(liveclient.Snapshot{}, liveclient.ErrNotReady)
-	_, body = get(t, ts, "/champ-select")
+	_, body = get(t, ts, "/in-game")
 	expect(t, body, "Build vs Katarina", "Waiting for the game to load", `alt="Hextech Rocketbelt"`)
 	if strings.Contains(body, "Ahri") {
 		t.Error("another champion's board replaced the game's")
@@ -46,7 +47,7 @@ func TestInGameTracking(t *testing.T) {
 
 	srv.WatchLive(liveclient.Snapshot{Level: 3, Skills: map[string]int{"Q": 1, "W": 1},
 		Items: []liveclient.Item{{ID: 1056, Name: "Doran's Ring", Count: 1}, {ID: 2003, Name: "Health Potion", Count: 1}}}, nil)
-	_, body = get(t, ts, "/champ-select")
+	_, body = get(t, ts, "/in-game")
 	expect(t, body, "Level 3", "Your items", "Buy next", `title="Hextech Rocketbelt"`, "Level up", `<b class="key k-E">E</b>`,
 		`class="k-E next"`)
 }
@@ -124,8 +125,10 @@ func TestInGameUnseen(t *testing.T) {
 	srv, ts := newTestApp(t, nil)
 	srv.WatchStarted("")
 	srv.WatchPhase("InProgress")
-	_, body := get(t, ts, "/champ-select")
+	_, body := get(t, ts, "/in-game")
 	expect(t, body, "In game", "didn't see this game's champ select")
+	_, body = get(t, ts, "/champ-select")
+	expect(t, body, "In game", `href="/in-game"`)
 	if strings.Contains(body, "as soon as champ select starts") {
 		t.Error("in game, the page still waits for champ select")
 	}
@@ -234,4 +237,108 @@ func TestAutoImportRunes(t *testing.T) {
 	srv.WatchPhase(lcu.PhaseChampSelect)
 	srv.WatchBoard(b)
 	imports(3)
+}
+
+// waitFor polls path until its body has every string in want.
+func waitFor(t *testing.T, ts *httptest.Server, path string, want ...string) string {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		_, body := get(t, ts, path)
+		missing := false
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				missing = true
+			}
+		}
+		if !missing {
+			return body
+		}
+		if time.Now().After(deadline) {
+			expect(t, body, want...)
+			return body
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// In game, the in-game page has tips for my lane opponent: OP.GG's notes,
+// their summoner spells and my record against them. Before the game's
+// lanes are readable, champ select's likeliest laner stands in.
+func TestLaneTips(t *testing.T) {
+	m := newFakeMeta()
+	m.matchups = map[string]meta.Matchup{
+		"Galio/Katarina/mid": {Tip: "Taunt her out of her Q dagger.", LaneAdvantage: "EVEN", PlayStyle: "defensive",
+			Table: []meta.Counter{{Name: "Katarina", Key: "Katarina", Play: 1000, Win: 530}}},
+		"Ahri/Zed/mid": {Tip: "Charm him after his shadow is used.", LaneAdvantage: "Ahri", PlayStyle: "Aggressive",
+			Table: []meta.Counter{{Name: "Yone", Key: "Yone", Play: 500, Win: 200}, {Name: "Zed", Key: "Zed", Play: 2000, Win: 1040}}},
+	}
+	srv, ts := newTestApp(t, m)
+	srv.WatchStarted("")
+	srv.WatchPhase(lcu.PhaseChampSelect)
+	b := testBoard()
+	b.Picks, b.Locked = b.Picks[:1], true
+	srv.WatchBoard(b)
+	srv.WatchPhase("InProgress")
+
+	body := waitFor(t, ts, "/in-game", "Lane opponent · likeliest from champ select", "Taunt her out of her Q dagger.", "Even lane", "Play defensive", "53.0%")
+	if strings.Contains(body, "Loading tips") {
+		t.Error("tips still loading")
+	}
+
+	// Once the game's lanes are readable, they decide: Zed swapped mid.
+	me := liveclient.Player{RiotID: "Me#NA1", Champion: "Galio", Team: "ORDER", Position: "MIDDLE"}
+	zed := liveclient.Player{RiotID: "Rival#EUW", Champion: "Zed", Team: "CHAOS", Position: "MIDDLE"}
+	zed.Spells.One.Name, zed.Spells.Two.Name = "Flash", "Ignite"
+	live := liveclient.Snapshot{Me: "Me#NA1", Level: 2, GameTime: 30, Players: []liveclient.Player{me, zed}}
+	srv.WatchLive(live, nil)
+	body = waitFor(t, ts, "/in-game", "Zed has Flash &#43; Ignite", "10-5 vs Zed Mid overall")
+	if strings.Contains(body, "likeliest from champ select") || strings.Contains(body, "Taunt her") {
+		t.Error("the draft's guess outlived the game's own lanes")
+	}
+	_, body = get(t, ts, "/overlay")
+	expect(t, body, "Lane opponent", "Zed has Flash &#43; Ignite")
+
+	// A game whose champ select Draftsmith missed still gets tips, from
+	// the scoreboard alone.
+	srv2, ts2 := newTestApp(t, m)
+	srv2.WatchStarted("")
+	srv2.WatchPhase("InProgress")
+	me.Champion = "Ahri"
+	live.Players = []liveclient.Player{me, zed}
+	srv2.WatchLive(live, nil)
+	waitFor(t, ts2, "/in-game", "Charm him after his shadow is used.", "Lane favors you", "Play aggressive", "52.0%",
+		"You're 5-0 vs Zed on Ahri", "10-5 vs Zed Mid overall", "didn't see this game's champ select", "Level 2")
+}
+
+// After a game, the in-game page waits for it to be archived and then
+// shows its summary, until the next game starts.
+func TestInGamePostGame(t *testing.T) {
+	srv, ts := newTestApp(t, nil)
+	srv.WatchStarted("")
+	_, body := get(t, ts, "/in-game")
+	expect(t, body, "when a game loads", `data-stream="/in-game/events"`)
+
+	srv.WatchPhase("InProgress")
+	srv.WatchPhase("EndOfGame")
+	srv.PostGameWaiting(true)
+	_, body = get(t, ts, "/in-game")
+	expect(t, body, "Game over", "Waiting for Riot to publish the match")
+
+	srv.SetPostGame("NA1_1027")
+	_, body = get(t, ts, "/in-game")
+	expect(t, body, "Last game", "Victory", "Gold diff @10", "My team")
+	if strings.Contains(body, "Waiting for Riot") {
+		t.Error("still waiting after the game was archived")
+	}
+
+	// Into the next champ select it stays; a new game replaces it.
+	srv.WatchPhase(lcu.PhaseChampSelect)
+	_, body = get(t, ts, "/in-game")
+	expect(t, body, "Last game", `data-phase="ChampSelect"`)
+	srv.WatchPhase("InProgress")
+	_, body = get(t, ts, "/in-game")
+	if strings.Contains(body, "Last game") {
+		t.Error("last game's summary shown during the next game")
+	}
 }

@@ -52,6 +52,26 @@ type Player struct {
 		Assists    int `json:"assists"`
 		CreepScore int `json:"creepScore"`
 	} `json:"scores"`
+	Spells struct {
+		One SummonerSpell `json:"summonerSpellOne"`
+		Two SummonerSpell `json:"summonerSpellTwo"`
+	} `json:"summonerSpells"`
+}
+
+// SummonerSpell is one of a player's two summoner spells.
+type SummonerSpell struct {
+	Name string `json:"displayName"`
+}
+
+// SpellNames are the player's summoner spells by name, those it has.
+func (p Player) SpellNames() []string {
+	var out []string
+	for _, s := range []SummonerSpell{p.Spells.One, p.Spells.Two} {
+		if s.Name != "" {
+			out = append(out, s.Name)
+		}
+	}
+	return out
 }
 
 // Snapshot is the game at one moment: my champion's state, and the

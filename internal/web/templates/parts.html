@@ -149,3 +149,7 @@
 </div>
 {{else}}<p class="muted">Not enough games for OP.GG to list any.</p>{{end}}
 {{end}}
+
+{{/* One item icon (dict I buildItem, Patch): items I own are marked, the
+     one to buy next is highlighted. */}}
+{{define "item"}}{{$i := .I}}<span class="it{{if $i.Have}} have{{end}}{{if $i.Next}} next{{end}}" title="{{$i.Name}}{{if $i.Have}} (you have it){{end}}"><img src="{{itemImg $i.ID $.Patch}}" alt="{{$i.Name}}" width="32" height="32" loading="lazy">{{if gt $i.Count 1}}<b class="cnt">{{$i.Count}}</b>{{end}}</span>{{end}}

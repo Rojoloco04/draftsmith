@@ -114,7 +114,7 @@ func TestOverlayPage(t *testing.T) {
 		t.Fatalf("GET /overlay: %d", code)
 	}
 	// The board and its stream, without the dashboard around it.
-	expect(t, body, `<body class="overlay">`, `class="ov-hide" hidden`, `data-stream="/champ-select/events"`,
+	expect(t, body, `<body class="overlay">`, `class="ov-hide" hidden`, `data-stream="/overlay/events"`,
 		"Galio", "Katarina", `<span class="pos-name">Mid</span>`)
 	for _, s := range []string{`class="top"`, `class="nav"`, "<footer"} {
 		if strings.Contains(body, s) {
@@ -237,10 +237,16 @@ func TestInGameBuild(t *testing.T) {
 	expect(t, body, "Locked in", `class="build"`, `alt="Doran&#39;s Ring"`, `alt="Plated Steelcaps"`, `alt="Zhonya&#39;s Hourglass"`,
 		`<b class="key k-Q">Q</b>`, `title="Level 6: R"`, "89% pick")
 
-	// In game, the page and the overlay keep it.
+	// In game, it moves to the in-game page, and the overlay keeps it.
+	// The champ select page points there.
 	srv.WatchPhase("GameStart")
 	srv.WatchPhase("InProgress")
-	for _, p := range []string{"/champ-select", "/overlay"} {
+	_, body = get(t, ts, "/champ-select")
+	expect(t, body, `data-phase="InProgress"`, `href="/in-game"`)
+	if strings.Contains(body, "Build vs") {
+		t.Error("the champ select page still shows the build in game")
+	}
+	for _, p := range []string{"/in-game", "/overlay"} {
 		_, body = get(t, ts, p)
 		expect(t, body, "In game", "Build vs Katarina", "Galio", "/img/item/3152.png", "/img/item/3047.png", `class="skill-order"`,
 			"<span>Flash</span>", "Est. win 58% from champ select")
@@ -248,7 +254,7 @@ func TestInGameBuild(t *testing.T) {
 
 	// After the game it's gone.
 	srv.WatchPhase("EndOfGame")
-	_, body = get(t, ts, "/champ-select")
+	_, body = get(t, ts, "/in-game")
 	if strings.Contains(body, "Build vs") {
 		t.Error("build still shown after the game")
 	}
@@ -257,14 +263,14 @@ func TestInGameBuild(t *testing.T) {
 	srv.WatchPhase(lcu.PhaseChampSelect)
 	srv.WatchBoard(b)
 	srv.WatchPhase("Lobby")
-	_, body = get(t, ts, "/champ-select")
+	_, body = get(t, ts, "/in-game")
 	if strings.Contains(body, "Build vs") {
 		t.Error("build shown after a dodge")
 	}
 
 	// A game that wasn't locked in here (serve started mid-game) has no build.
 	srv.WatchPhase("InProgress")
-	_, body = get(t, ts, "/champ-select")
+	_, body = get(t, ts, "/in-game")
 	expect(t, body, "In game")
 	if strings.Contains(body, "Build vs") {
 		t.Error("build shown without a champ select")

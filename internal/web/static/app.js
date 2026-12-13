@@ -62,12 +62,24 @@ document.addEventListener("error", function (e) {
   btn.addEventListener("click", function () { window.draftsmithHide(); });
 })();
 
-// Champ select: follow the server's event stream, swapping in each board
-// it sends, and count the phase timer down between updates.
+// Champ select and in game: follow the server's event stream, swapping in
+// each board it sends, and count the phase timer down between updates.
+// When a game starts, the champ select page moves to the in-game page, and
+// when the next champ select starts, the in-game page moves back. Only a
+// change does it, so either page can still be opened by hand.
 (function () {
   var root = document.querySelector("[data-stream]");
   if (!root) return;
   var renderedAt = Date.now();
+  var follow = { "/champ-select": ["game", "/in-game"], "/in-game": ["select", "/champ-select"] }[location.pathname];
+  function stage() {
+    var el = root.querySelector("[data-phase]");
+    var p = el ? el.getAttribute("data-phase") : "";
+    if (p === "ChampSelect") return "select";
+    if (/^(GameStart|InProgress|Reconnect)$/.test(p)) return "game";
+    return "other";
+  }
+  var lastStage = stage();
 
   function tick() {
     var els = root.querySelectorAll("[data-left]");
@@ -98,6 +110,9 @@ document.addEventListener("error", function (e) {
     renderedAt = Date.now();
     tick();
     root.classList.remove("offline");
+    var now = stage();
+    if (follow && now !== lastStage && now === follow[0]) { location.href = follow[1]; return; }
+    lastStage = now;
   });
   // EventSource reconnects by itself (say, after serve restarts); until
   // then, show that the board may be out of date.
@@ -140,9 +155,9 @@ document.addEventListener("click", function (e) {
 
 // New games: the stats pages (overview, matches, champions) reload when
 // a sync brings new games or standings. When a game you just played is
-// archived, the champ select page (where the app sits during a game)
-// opens its summary unless a new draft or game is already on; other pages
-// offer it in a toast. Times are the server's, on this same PC.
+// archived, the in-game page shows its summary by itself, the champ
+// select page goes there unless a new draft or game is already on, and
+// other pages offer it in a toast. Times are the server's, on this same PC.
 (function () {
   if (location.pathname === "/overlay") return;
   var loaded = Date.now();
@@ -153,7 +168,7 @@ document.addEventListener("click", function (e) {
   function summaryURL(id) { return "/matches/" + encodeURIComponent(id); }
   function toast(id) {
     var url = summaryURL(id);
-    if (location.pathname === url) return;
+    if (location.pathname === url || location.pathname === "/in-game") return;
     var old = document.querySelector(".toast");
     if (old) old.remove();
     var t = document.createElement("div");
@@ -182,7 +197,7 @@ document.addEventListener("click", function (e) {
       var p = u.post || {};
       var fresh = p.id && p.id !== seen && p.ms >= loaded;
       if (fresh) seen = p.id;
-      if (fresh && location.pathname === "/champ-select" && !u.busy) { location.href = summaryURL(p.id); return; }
+      if (fresh && location.pathname === "/champ-select" && !u.busy) { location.href = "/in-game"; return; }
       if (stats && u.data >= loaded) {
         if (!typing()) {
           if (fresh) { try { sessionStorage.setItem(KEY, p.id); } catch (e) {} }

@@ -69,6 +69,7 @@ func (lg *liveGames) onPhase(ctx context.Context, p string) {
 		lg.startScout(ctx)
 	case endPhase(p) && inGame(prev):
 		lg.waiting, lg.tries = true, 0
+		lg.srv.PostGameWaiting(true)
 		lg.ctl.request()
 	case p == lcu.PhaseChampSelect || p == "Lobby" || p == "Matchmaking" || p == "" || p == "None":
 		if lg.stopScout != nil {
@@ -164,6 +165,7 @@ func (lg *liveGames) afterSync(ctx context.Context) {
 	lg.tries++
 	if lg.tries >= postGameTries {
 		lg.waiting = false
+		lg.srv.PostGameWaiting(false)
 		lg.logger.Printf("post-game: the game isn't on Riot's side yet; the next sync will bring it")
 		return
 	}

@@ -75,6 +75,7 @@ var funcs = template.FuncMap{
 	"roleKey":    roleKey,
 	"roleLabel":  roleLabel,
 	"dict":       dict,
+	"join":       strings.Join,
 	"list":       func(xs ...any) []any { return xs },
 	"opggRunes":  opggRunes,
 	"asset":      asset,

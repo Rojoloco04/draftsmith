@@ -43,6 +43,13 @@ func FetchItems() {
 	items.mu.Unlock()
 }
 
+// enabled reports whether Data Dragon may be called (FetchItems was).
+func (c *itemCatalog) enabled() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.on
+}
+
 // lookup returns what's known about an item for a patch ("16.23"),
 // starting a fetch of that patch's table if needed.
 func (c *itemCatalog) lookup(id int, patch string) (itemInfo, bool) {
@@ -275,12 +282,26 @@ type postGame struct {
 	Ms int64 `json:"ms"`
 }
 
-// SetPostGame announces a game just archived after it ended: open pages
-// offer it (or, on the champ select page, open it).
+// SetPostGame announces a game just archived after it ended: the in-game
+// page shows its summary, and other pages offer it.
 func (s *Server) SetPostGame(matchID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.post = postGame{ID: matchID, Ms: time.Now().UnixMilli()}
+	s.csUpdate(func(c *champSelect) bool {
+		s.post = postGame{ID: matchID, Ms: time.Now().UnixMilli()}
+		c.postWait = false
+		return true
+	})
+}
+
+// PostGameWaiting says whether a game that just ended is still being
+// looked for on Riot's side, for the in-game page.
+func (s *Server) PostGameWaiting(on bool) {
+	s.csUpdate(func(c *champSelect) bool {
+		if c.postWait == on {
+			return false
+		}
+		c.postWait = on
+		return true
+	})
 }
 
 // DataChanged tells open pages that the index has new games or standings,

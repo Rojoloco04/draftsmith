@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rojoloco04/draftsmith/internal/db"
 	"github.com/rojoloco04/draftsmith/internal/draft"
 	"github.com/rojoloco04/draftsmith/internal/lcu"
 	"github.com/rojoloco04/draftsmith/internal/liveclient"
@@ -38,6 +39,9 @@ type champSelect struct {
 	// autoSig is the rune page last put in the client during this champ
 	// select (runeSig), and autoMsg what became of it, for the board.
 	autoSig, autoMsg string
+	// postWait is set from the end of a game until it's archived (or the
+	// syncs looking for it give up).
+	postWait bool
 }
 
 // WatchStarted turns the champ select page on. note, if set, says why
@@ -57,7 +61,10 @@ func (s *Server) WatchPhase(phase string) {
 			return false
 		}
 		if c.phase == lcu.PhaseChampSelect && inGame(phase) && c.have && c.board.Locked && len(c.board.Picks) > 0 {
-			c.game = &gameView{Pick: c.board.Picks[0], Position: c.board.Position, Patch: c.board.Patch}
+			c.game = &gameView{Pick: c.board.Picks[0], Position: c.board.Position, Patch: c.board.Patch, Opp: laneOpponent(c.board)}
+		}
+		if inGame(phase) {
+			c.postWait = false
 		}
 		if !inGame(phase) {
 			c.game, c.live = nil, nil
@@ -73,6 +80,27 @@ func (s *Server) WatchPhase(phase string) {
 		}
 		return true
 	})
+}
+
+// laneOpponent is champ select's best guess at my lane opponent: the
+// champion my rune page was picked against, else the likeliest laner.
+func laneOpponent(b draft.Board) draft.Champ {
+	if len(b.Picks) > 0 {
+		p := b.Picks[0]
+		if p.RunesVs.Key != "" {
+			return p.RunesVs
+		}
+		if len(p.Vs) > 0 {
+			return p.Vs[0].Champ
+		}
+	}
+	var best draft.Slot
+	for _, sl := range b.TheirTeam {
+		if sl.Key != "" && sl.Position == b.Position && sl.Odds > best.Odds {
+			best = sl
+		}
+	}
+	return best.Champ
 }
 
 // WatchBoard shows a champ select. Outside one, it only updates the game
@@ -279,8 +307,10 @@ type gameView struct {
 	Pick     draft.Pick
 	Position string
 	Patch    string
-	Live     *liveclient.Snapshot
-	LiveErr  error
+	// Opp is champ select's guess at my lane opponent, zero if none.
+	Opp     draft.Champ
+	Live    *liveclient.Snapshot
+	LiveErr error
 	// Build is Pick's build laid out against Live, filled in by
 	// csSnapshot.
 	Build gameBuild
@@ -321,6 +351,30 @@ type csView struct {
 	// game's own isn't known).
 	Patch      string
 	ScoutTeams []scoutTeam
+	// Tips are about my lane opponent in the game in progress.
+	Tips *laneTips
+	// After a game: PostWait while it isn't archived yet, then PostID
+	// and, on the in-game page, Post its summary.
+	PostWait bool
+	PostID   string
+	Post     *matchData
+}
+
+// InGame reports whether a game is loading or running.
+func (v csView) InGame() bool { return v.On && inGame(v.Phase) }
+
+// GamePosition is my lane in the game in progress, in OP.GG's spelling:
+// from champ select, else from the scoreboard.
+func (v csView) GamePosition() string {
+	if v.Game != nil && v.Game.Position != "" {
+		return v.Game.Position
+	}
+	if v.Live != nil {
+		if me := v.Live.Mine(); me != nil {
+			return meta.Position(me.Position)
+		}
+	}
+	return ""
 }
 
 // csSnapshot returns the current view and a channel closed on the next
@@ -332,7 +386,8 @@ func (s *Server) csSnapshot() (csView, <-chan struct{}) {
 		s.cs.changed = make(chan struct{})
 	}
 	c := s.cs
-	v := csView{On: c.on, Note: c.note, Phase: c.phase, Have: c.have, Board: c.board, CanImport: s.importRunes != nil, AutoRunes: c.autoMsg}
+	v := csView{On: c.on, Note: c.note, Phase: c.phase, Have: c.have, Board: c.board, CanImport: s.importRunes != nil, AutoRunes: c.autoMsg,
+		PostWait: c.postWait && !inGame(c.phase), PostID: s.post.ID}
 	patch := ""
 	if c.game != nil {
 		g := *c.game
@@ -357,16 +412,28 @@ func (s *Server) csSnapshot() (csView, <-chan struct{}) {
 
 func (s *Server) champSelectPage(w http.ResponseWriter, r *http.Request) {
 	v, _ := s.csSnapshot()
-	s.enrichLive(r.Context(), &v)
 	s.render(w, r, "champselect", "", struct {
 		Base
 		CS csView
 	}{s.base(r, "Champ select", "champ-select"), v})
 }
 
-// overlayPage is the board alone, for the overlay window.
+// inGamePage is the game in progress (build, lane tips, lobby) and, once
+// it's over and archived, its summary.
+func (s *Server) inGamePage(w http.ResponseWriter, r *http.Request) {
+	v, _ := s.csSnapshot()
+	s.enrichGame(r.Context(), &v, true)
+	s.render(w, r, "ingame", "", struct {
+		Base
+		CS csView
+	}{s.base(r, "In game", "in-game"), v})
+}
+
+// overlayPage is the board alone, for the overlay window: the draft, or
+// the game once it starts.
 func (s *Server) overlayPage(w http.ResponseWriter, r *http.Request) {
 	v, _ := s.csSnapshot()
+	s.enrichGame(r.Context(), &v, false)
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, r, "overlay", "overlay", struct {
 		CS    csView
@@ -374,18 +441,49 @@ func (s *Server) overlayPage(w http.ResponseWriter, r *http.Request) {
 	}{v, s.Theme()})
 }
 
+// enrichGame fills what the game views need beyond the snapshot: the
+// scoreboard extras, the lane tips and, with post, the last game's
+// summary once it's archived.
+func (s *Server) enrichGame(ctx context.Context, v *csView, post bool) {
+	if v.InGame() {
+		s.enrichLive(ctx, v)
+		v.Tips = s.laneTipsFor(v)
+		return
+	}
+	if post && v.PostID != "" && !v.PostWait {
+		if d, err := s.matchSummary(ctx, v.PostID); err == nil {
+			v.Post = &d
+		} else if !errors.Is(err, db.ErrNotFound) {
+			s.log.Printf("post-game summary %s: %v", v.PostID, err)
+		}
+	}
+}
+
 // csKeepAlive is how often an idle event stream gets a comment, so
 // proxies and the browser don't give up on it.
 const csKeepAlive = 20 * time.Second
 
-// champSelectEvents streams the board as server-sent "board" events, each
-// carrying the rendered fragment: once on connect, then on every change.
-// It ends when the client disconnects or the server shuts down.
 func (s *Server) champSelectEvents(w http.ResponseWriter, r *http.Request) {
+	s.streamView(w, r, "champselect", "board", func(context.Context, *csView) {})
+}
+
+func (s *Server) inGameEvents(w http.ResponseWriter, r *http.Request) {
+	s.streamView(w, r, "ingame", "game", func(ctx context.Context, v *csView) { s.enrichGame(ctx, v, true) })
+}
+
+func (s *Server) overlayEvents(w http.ResponseWriter, r *http.Request) {
+	s.streamView(w, r, "overlay", "overlayBoard", func(ctx context.Context, v *csView) { s.enrichGame(ctx, v, false) })
+}
+
+// streamView streams one page's live part as server-sent "board" events,
+// each carrying the fragment block renders: once on connect, then on
+// every change. It ends when the client disconnects or the server shuts
+// down.
+func (s *Server) streamView(w http.ResponseWriter, r *http.Request, page, block string, enrich func(context.Context, *csView)) {
 	rc := http.NewResponseController(w)
 	// The server's write timeout is for pages; a stream stays open.
 	if err := rc.SetWriteDeadline(time.Time{}); err != nil && err != http.ErrNotSupported {
-		s.log.Printf("champ select stream: %v", err)
+		s.log.Printf("%s stream: %v", page, err)
 	}
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
@@ -397,10 +495,10 @@ func (s *Server) champSelectEvents(w http.ResponseWriter, r *http.Request) {
 	var buf bytes.Buffer
 	for {
 		v, changed := s.csSnapshot()
-		s.enrichLive(r.Context(), &v)
+		enrich(r.Context(), &v)
 		buf.Reset()
-		if err := s.pages["champselect"].ExecuteTemplate(&buf, "board", v); err != nil {
-			s.log.Printf("render champselect/board: %v", err)
+		if err := s.pages[page].ExecuteTemplate(&buf, block, v); err != nil {
+			s.log.Printf("render %s/%s: %v", page, block, err)
 			return
 		}
 		if err := writeEvent(w, "board", buf.String()); err != nil {

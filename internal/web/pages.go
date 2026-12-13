@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -391,7 +392,7 @@ type team struct {
 }
 
 func (s *Server) match(w http.ResponseWriter, r *http.Request) {
-	g, det, err := s.db.Match(r.Context(), r.PathValue("id"))
+	d, err := s.matchSummary(r.Context(), r.PathValue("id"))
 	if errors.Is(err, db.ErrNotFound) {
 		s.fail(w, r, http.StatusNotFound, fmt.Errorf("no indexed match %q", r.PathValue("id")))
 		return
@@ -400,11 +401,20 @@ func (s *Server) match(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	d := matchData{Base: s.base(r, champName(g.Champion)+" "+g.Start.Format("Jan 2"), "matches"), Game: g}
-	ctx := r.Context()
+	d.Base = s.base(r, champName(d.Game.Champion)+" "+d.Game.Start.Format("Jan 2"), "matches")
+	s.render(w, r, "match", "", d)
+}
+
+// matchSummary gathers one archived game's summary, everything the
+// matchBody template draws but the page around it.
+func (s *Server) matchSummary(ctx context.Context, id string) (matchData, error) {
+	g, det, err := s.db.Match(ctx, id)
+	if err != nil {
+		return matchData{}, err
+	}
+	d := matchData{Game: g}
 	if d.Lobby, err = s.db.LobbyOf(ctx, g.MatchID); err != nil {
-		s.fail(w, r, http.StatusInternalServerError, err)
-		return
+		return matchData{}, err
 	}
 	if lps, err := s.db.GameLPs(ctx, []string{g.MatchID}); err == nil {
 		if lp, ok := lps[g.MatchID]; ok {
@@ -514,7 +524,7 @@ func (s *Server) match(w http.ResponseWriter, r *http.Request) {
 		}
 		d.DeathMap = DeathMap(pts, "Where I died")
 	}
-	s.render(w, r, "match", "", d)
+	return d, nil
 }
 
 type championsData struct {

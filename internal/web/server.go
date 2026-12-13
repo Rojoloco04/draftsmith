@@ -104,9 +104,11 @@ type Server struct {
 	theme    string
 	version  Version
 	post     postGame
-	dataMs   int64 // when the index last gained games (Unix ms)
-	app      AppControl
-	cs       champSelect
+	// tips are the lane tips fetched this run, by "me/opp/position".
+	tips   map[string]*laneTips
+	dataMs int64 // when the index last gained games (Unix ms)
+	app    AppControl
+	cs     champSelect
 	// importRunes, if set, puts a rune page in the League client;
 	// autoRunes has it do that by itself for my locked-in champion.
 	importRunes RuneImporter
@@ -125,19 +127,27 @@ func New(d *db.DB, accounts []Account, logger *log.Logger) (*Server, error) {
 		logger = log.New(io.Discard, "", 0)
 	}
 	s := &Server{db: d, accounts: accounts, log: logger, pages: map[string]*template.Template{}}
-	for _, p := range []string{"overview", "matches", "match", "champions", "champion", "tierlist", "champselect", "error", "settings", "firstsync"} {
-		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/parts.html", "templates/"+p+".html")
+	// Each page is the layout and shared parts plus its own file and any
+	// it borrows from.
+	pages := map[string][]string{
+		"overview": nil, "matches": nil, "match": {"matchbody"}, "champions": nil, "champion": nil, "tierlist": nil,
+		"champselect": {"board"}, "ingame": {"game", "matchbody"}, "error": nil, "settings": nil, "firstsync": nil,
+		// The overlay is the champ select board, then the game, without
+		// the dashboard around them.
+		"overlay": {"board", "game"},
+	}
+	for p, extra := range pages {
+		files := []string{"templates/layout.html", "templates/parts.html"}
+		for _, e := range extra {
+			files = append(files, "templates/"+e+".html")
+		}
+		files = append(files, "templates/"+p+".html")
+		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, files...)
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", p, err)
 		}
 		s.pages[p] = t
 	}
-	// The overlay is the champ select board without the dashboard around it.
-	t, err := template.New("overlay").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/parts.html", "templates/champselect.html", "templates/overlay.html")
-	if err != nil {
-		return nil, fmt.Errorf("template overlay: %w", err)
-	}
-	s.pages["overlay"] = t
 	return s, nil
 }
 
@@ -276,7 +286,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /account", s.switchAccount)
 	mux.HandleFunc("GET /champ-select", s.champSelectPage)
 	mux.HandleFunc("GET /champ-select/events", s.champSelectEvents)
+	mux.HandleFunc("GET /in-game", s.inGamePage)
+	mux.HandleFunc("GET /in-game/events", s.inGameEvents)
 	mux.HandleFunc("GET /overlay", s.overlayPage)
+	mux.HandleFunc("GET /overlay/events", s.overlayEvents)
 	mux.HandleFunc("POST /champ-select/runes", s.importRunesHandler)
 	mux.HandleFunc("GET /updates", s.updatesHandler)
 	mux.HandleFunc("GET /app/info", s.appInfo)

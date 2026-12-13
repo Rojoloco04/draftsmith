@@ -1,0 +1,212 @@
+{{/* The in-game page's live part (csView): the game in progress, then the
+     summary of the one that just ended. data-phase lets the page move to
+     champ select when the next one starts. */}}
+{{define "game"}}<span hidden data-phase="{{.Phase}}"></span>
+{{if not .On}}
+<section class="card empty">
+  <h1>In game</h1>
+  <p>This page follows the League client on the PC it runs on. This dashboard was started with <code>--no-watch</code>; run <code>draftsmith</code> on that PC without it.</p>
+</section>
+{{else if .InGame}}{{template "gameLive" .}}
+{{else if .PostWait}}
+<section class="card empty cs-wait">
+  <span class="cs-status up"><span class="dot"></span>{{clientPhase .Phase}}</span>
+  <h1>Game over</h1>
+  <p class="muted"><span class="spin"></span>Waiting for Riot to publish the match. The summary shows up here as soon as it's in, usually within a couple of minutes.</p>
+</section>
+{{if or .Scout .Bench .Lanes}}{{template "scoutCard" .}}{{end}}
+{{else if .Post}}
+<div class="cs-head">
+  <div class="cs-phase"><span class="label">Last game</span></div>
+  <span class="cs-status{{if .Phase}} up{{end}}"><span class="dot"></span>{{clientPhase .Phase}}</span>
+</div>
+{{template "matchBody" .Post}}
+{{else}}
+<section class="card empty cs-wait">
+  <span class="cs-status{{if .Phase}} up{{end}}"><span class="dot"></span>{{clientPhase .Phase}}</span>
+  <h1>In game</h1>
+  <p class="muted">Your build, tips for your lane matchup and the lobby show up here when a game loads, and the game's summary once it's over.</p>
+</section>
+{{end}}
+{{end}}
+
+{{/* The game in progress (csView), for the in-game page and the overlay:
+     my lane matchup, my champion's build, and everyone in the game. */}}
+{{define "gameLive"}}
+<div class="cs-head">
+  <div class="cs-phase"><span class="label">In game</span>{{with .Live}}{{with .Level}}<strong class="cs-level">Level {{.}}</strong>{{end}}{{end}}</div>
+  {{with .GamePosition}}<span class="cs-lane">{{template "role" .}}<span>{{pos .}}</span></span>{{end}}
+</div>
+{{with .Tips}}{{template "laneTips" (dict "T" . "Patch" $.Patch)}}{{end}}
+{{with .Game}}{{$p := .Pick}}{{$gp := .Patch}}{{$b := .Build}}
+<article class="card cs-pick first cs-game">
+  <header class="cs-pick-head">
+    <span class="icon xl" data-initials="{{initials $p.Name}}"><img src="{{champImg $p.Key .Patch}}" alt="" width="72" height="72"></span>
+    <div class="cs-pick-name">
+      <span class="label">Build{{if $p.RunesVs.Key}} vs {{$p.RunesVs.Name}}{{end}}</span>
+      <h2>{{$p.Name}}</h2>
+      {{if $p.Scored}}<span class="muted">Est. win {{pct $p.WinProb}} from champ select</span>{{end}}
+    </div>
+  </header>
+  {{if $b.Live}}
+  <div class="gb-now">
+    <div class="gb-have">
+      <span class="label">Your items</span>
+      <span class="build-items it-wrap">{{range $b.Items}}{{template "item" (dict "I" . "Patch" $gp)}}{{else}}<span class="muted small">Nothing yet</span>{{end}}</span>
+    </div>
+    {{with $b.NextStart}}<div class="gb-next"><span class="label">Buy first</span><span class="build-items">{{range .Items}}{{template "item" (dict "I" . "Patch" $gp)}}{{end}}</span><strong>Starting items</strong></div>
+    {{else}}{{with $b.Next}}<div class="gb-next"><span class="label">Buy next</span>{{template "item" (dict "I" . "Patch" $gp)}}<strong>{{.Name}}</strong></div>{{end}}{{end}}
+    {{with $b.NextSkill}}<div class="gb-next"><span class="label">Level up</span><b class="key k-{{.}}">{{.}}</b></div>{{end}}
+  </div>
+  {{else if .LiveErr}}<p class="muted small gb-wait"><span class="spin"></span>Waiting for the game to load to track your items.</p>
+  {{end}}
+  <div class="gb-cols">
+    <div class="gb-main">
+      {{if eq $p.RunesState "loading"}}<p class="muted gb-note"><span class="spin"></span>Loading the build from OP.GG…</p>
+      {{else if $p.Build.Empty}}<p class="muted gb-note">OP.GG had no build for {{$p.Name}}{{with .Position}} {{pos .}}{{end}}.</p>
+      {{else}}{{template "gameItems" $b}}{{end}}
+    </div>
+    <div class="gb-side">
+      {{if not $p.Build.Empty}}{{template "gameSkills" $b}}{{end}}
+      {{with $p.Spells.IDs}}<div class="spell-row cs-spells"><span class="label">Spells</span>{{range .}}{{template "spell" (dict "ID" . "Patch" $gp)}}<span>{{spellName .}}</span>{{end}}</div>{{end}}
+      {{if eq $p.RunesState "ok"}}
+      <details class="cs-runes" data-key="{{$p.Key}}" open>
+        <summary><span class="label">Runes{{if $p.RunesVs.Key}} vs {{$p.RunesVs.Name}}{{end}}</span><span class="loadout"><span class="pair runes">{{with $p.Runes.Primary}}{{template "rune" (index . 0)}}{{end}}</span><span class="pair runes">{{template "rune" $p.Runes.SubStyle}}</span></span></summary>
+        {{template "runePage" (opggRunes $p.Runes)}}
+      </details>
+      {{end}}
+    </div>
+  </div>
+</article>
+{{else}}
+<section class="card empty">
+  <p class="muted">Draftsmith didn't see this game's champ select, so it has no build to show. It follows the build for games you lock in while it's running.</p>
+</section>
+{{end}}
+{{if or .Scout .Bench .Lanes}}{{template "scoutCard" .}}{{end}}
+{{end}}
+
+{{/* What to know about my lane opponent (dict T laneTips, Patch): OP.GG's
+     matchup notes, Riot's tips against the champion, its cooldowns, its
+     summoner spells and my record against it. */}}
+{{define "laneTips"}}{{$t := .T}}{{$opp := champ $t.Opp}}
+<section class="card lt" aria-label="Lane matchup">
+  <header class="lt-head">
+    <span class="lt-icons">
+      <span class="icon lg" data-initials="{{initials (champ $t.Me)}}"><img src="{{champImg $t.Me $.Patch}}" alt="" width="48" height="48"></span>
+      <span class="lt-vs">vs</span>
+      <span class="icon lg" data-initials="{{initials $opp}}"><img src="{{champImg $t.Opp $.Patch}}" alt="" width="48" height="48"></span>
+    </span>
+    <div class="lt-title">
+      <span class="label">Lane opponent{{if $t.FromDraft}} · likeliest from champ select{{end}}</span>
+      <h2>{{$opp}}</h2>
+    </div>
+    {{if $t.Games}}<div class="cs-score" data-tip="OP.GG, Emerald+ this patch: {{champ $t.Me}} into {{$opp}} {{pos $t.Position}}, {{thousands $t.Games}} games">
+      <strong class="{{wrClass $t.WinRate}}">{{pct1 $t.WinRate}}</strong>
+      <span class="label">Matchup win</span>
+    </div>{{end}}
+  </header>
+  {{if $t.Loading}}<p class="muted small"><span class="spin"></span>Loading tips for this matchup…</p>
+  {{else}}
+  <div class="lt-chips">
+    {{with $t.Advantage}}<span class="tag lt-adv {{.}}">{{if eq . "you"}}Lane favors you{{else if eq . "them"}}Lane favors {{$opp}}{{else}}Even lane{{end}}</span>{{end}}
+    {{with $t.PlayStyle}}<span class="tag">Play {{.}}</span>{{end}}
+    {{with $t.Spells}}<span class="tag">{{$opp}} has {{join . " + "}}</span>{{end}}
+    {{if $t.ChampGames}}<span class="tag" data-tip="Your ranked games on {{champ $t.Me}} against {{$opp}} {{pos $t.Position}}">You're {{$t.ChampWins}}-{{sub $t.ChampGames $t.ChampWins}} vs {{$opp}} on {{champ $t.Me}}</span>{{end}}
+    {{if gt $t.LaneGames $t.ChampGames}}<span class="tag" data-tip="Your ranked games against {{$opp}} {{pos $t.Position}} on any champion">{{$t.LaneWins}}-{{sub $t.LaneGames $t.LaneWins}} vs {{$opp}} {{pos $t.Position}} overall</span>{{else if not $t.LaneGames}}<span class="tag soft">First time against {{$opp}} {{pos $t.Position}}</span>{{end}}
+  </div>
+  {{with $t.Tip}}<blockquote class="lt-tip"><p>{{.}}</p><cite>OP.GG matchup guide</cite></blockquote>{{end}}
+  {{if or $t.EnemyTips $t.Abilities}}
+  <div class="lt-cols">
+    {{with $t.EnemyTips}}<div>
+      <h3>Playing against {{$opp}}</h3>
+      <ul class="lt-list">{{range .}}<li>{{.}}</li>{{end}}</ul>
+    </div>{{end}}
+    {{with $t.Abilities}}<div>
+      <h3>{{$opp}}'s cooldowns</h3>
+      <ul class="lt-abilities">{{range .}}<li><b class="key k-{{.Key}}">{{.Key}}</b><span>{{.Name}}</span><span class="muted small">{{if .Cooldown}}{{.Cooldown}}s{{else}}no cooldown{{end}}</span></li>{{end}}</ul>
+    </div>{{end}}
+  </div>
+  {{else if not (or $t.HasGuide $t.LaneGames)}}<p class="muted small">No tips for this matchup.</p>
+  {{end}}
+  {{end}}
+</section>
+{{end}}
+
+{{/* The game in progress (csView): everyone in it when scouted, and my
+     CS benchmark and the lanes' item gold from the scoreboard. */}}
+{{define "scoutCard"}}{{$patch := .Patch}}
+<section class="card scout" aria-label="{{if .Scout}}Players in this game{{else}}This game{{end}}">
+  <div class="card-head">
+    <h2>{{if .Scout}}Lobby{{else}}This game{{end}}</h2>
+    {{with .Scout}}<span class="muted small scout-stage">{{if eq .Stage "finding"}}<span class="spin"></span>Looking for your game on Riot's side…{{else if eq .Stage "ranks"}}<span class="spin"></span>Reading ranks…{{else if eq .Stage "mastery"}}<span class="spin"></span>Reading champion mastery…{{else if eq .Stage "history"}}<span class="spin"></span>Reading recent games ({{.HistoryRounds}} of 10 each)…{{else if eq .Stage "failed"}}{{.Err}}{{else}}Form and champion record from each player's last 10 ranked games{{end}}</span>{{end}}
+  </div>
+  {{with .Bench}}<p class="bench"><span class="label">CS at {{.Minute}}:00</span> <strong>{{.CS}}</strong> <strong class="{{if ge .Diff 0.0}}pos{{else}}neg{{end}}">{{signed .Diff 0}}</strong> <span class="muted">vs your usual {{num .UsualCS 0}} on {{champ .Champion}} ({{.Games}} games){{if ge .OppCS 0}} · lane opponent {{.OppCS}}{{end}}</span></p>{{end}}
+  {{with .ScoutTeams}}<div class="scout-teams">
+    {{range .}}
+    <div class="scout-team {{if .Ally}}ally{{else}}enemy{{end}}">
+      <h3><span class="side-dot"></span>{{if .Ally}}Your team{{else}}Enemy team{{end}}{{if .Avg}}<span class="avg"><img class="crest" src="{{rankCrest .AvgTier}}" alt="" width="16" height="16">Avg {{.Avg}}</span>{{end}}</h3>
+      {{range .Players}}
+      <div class="splayer{{if .Me}} me{{end}}{{with .Group}} grp g{{.}}{{end}}">
+        <span class="icon" data-initials="{{initials .Champion}}">{{if .Champion}}<img src="{{champImg .Champion $patch}}" alt="" width="40" height="40">{{end}}</span>
+        <div class="sp-main">
+          <span class="sp-top"><strong class="sp-name" title="{{.RiotID}}">{{.Name}}</strong>{{if .Me}} <span class="pill">me</span>{{end}}</span>
+          <span class="muted small">{{if .Champion}}{{champ .Champion}}{{end}}{{with .MasteryText}} · {{.}}{{end}}</span>
+          {{with .Tags}}<span class="tags">{{range .}}<span class="stag {{.Kind}}" data-tip="{{.Tip}}">{{.Text}}</span>{{end}}</span>{{end}}
+        </div>
+        <div class="sp-rank">{{if .RanksRead}}{{template "rankChip" .RankRow}}{{else}}<span class="muted small">…</span>{{end}}</div>
+        <div class="sp-form">
+          {{if .ChampGames}}<span data-tip="Last {{.Recent}} ranked games: {{.ChampGames}} on this champion, {{.ChampWins}}W {{sub .ChampGames .ChampWins}}L"><b class="{{if ge .ChampWinRate 0.5}}pos{{else}}neg{{end}}">{{.ChampWins}}-{{sub .ChampGames .ChampWins}}</b> <span class="muted">on champ</span></span>{{else if .Recent}}<span class="muted small">0 recent on champ</span>{{end}}
+          {{if .Recent}}<span data-tip="Last {{.Recent}} ranked games{{with .MainRole}}, mostly {{role .}}{{end}}"><b>{{.RecentWins}}-{{sub .Recent .RecentWins}}</b> <span class="muted">recent</span></span>{{end}}
+        </div>
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+  </div>{{end}}
+  {{with .Lanes}}
+  <div class="lanes">
+    <span class="label">Item gold by lane</span>
+    {{range .}}<div class="lane{{if .Mine}} mine{{end}}"><span class="lane-pos">{{template "role" .Position}}</span><span>{{champ .Ally}}</span><strong class="{{if gt .Diff 0.0}}pos{{else if lt .Diff 0.0}}neg{{end}}">{{signed .Diff 0}}</strong><span class="muted">{{champ .Enemy}}</span></div>{{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+
+{{/* One build option (dict O buildOpt, Patch, Arrows). */}}
+{{define "buildOpt"}}{{$o := .O}}
+<div class="gb-opt{{if $o.Done}} done{{end}}">
+  <span class="build-items">{{range $i, $it := $o.Items}}{{if and $i $.Arrows}}<svg class="i sep" aria-hidden="true"><use href="#i-arrow"/></svg>{{end}}{{template "item" (dict "I" $it "Patch" $.Patch)}}{{end}}</span>
+  <span class="muted small">{{pct $o.PickRate}} pick · <span class="{{wrClass $o.WinRate}}">{{pct1 $o.WinRate}}</span> win</span>
+</div>
+{{end}}
+
+{{/* The items for the game in progress (gameBuild): the options OP.GG
+     lists for starting items, core paths, boots, the 4th to 6th items and
+     late items. */}}
+{{define "gameItems"}}{{$patch := .Patch}}
+<div class="build gb">
+  {{with .Start}}<div class="gb-sec{{if $.NextStart}} now{{end}}"><span class="label">Start</span><div class="gb-opts">{{range .}}{{template "buildOpt" (dict "O" . "Patch" $patch "Arrows" false)}}{{end}}</div></div>{{end}}
+  {{with .Core}}<div class="gb-sec"><span class="label">Core</span><div class="gb-opts">{{range .}}{{template "buildOpt" (dict "O" . "Patch" $patch "Arrows" true)}}{{end}}</div></div>{{end}}
+  {{with .Boots}}<div class="gb-sec"><span class="label">Boots</span><div class="gb-opts">{{range .}}{{template "buildOpt" (dict "O" . "Patch" $patch "Arrows" false)}}{{end}}</div></div>{{end}}
+  {{range .Slots}}<div class="gb-sec{{if .Next}} now{{end}}"><span class="label">{{.Label}}</span><div class="gb-opts">{{range .Options}}{{template "buildOpt" (dict "O" . "Patch" $patch "Arrows" false)}}{{end}}</div></div>{{end}}
+  {{with .Situational}}<div class="gb-sec"><span class="label">Also built</span><div class="gb-opts"><span class="build-items it-wrap">{{range .}}{{template "item" (dict "I" . "Patch" $patch)}}{{end}}</span></div></div>{{end}}
+</div>
+{{end}}
+
+{{/* The skills for the game in progress (gameBuild): the max order and
+     the order by level, with the points I've spent and the next one. */}}
+{{define "gameSkills"}}{{if or .Max .Order}}
+<div class="build gb-skills">
+  {{with .Max}}
+  <div class="build-row">
+    <span class="label">Skills</span>
+    <span class="skill-max">{{range $i, $k := .IDs}}{{if $i}}<svg class="i sep" aria-hidden="true"><use href="#i-arrow"/></svg>{{end}}<b class="key k-{{$k}}">{{$k}}</b>{{end}}</span>
+    <span class="muted small">max order · {{pct .PickRate}} pick</span>
+  </div>
+  {{end}}
+  {{with .Order}}
+  <ol class="skill-order" style="--n: {{len .}}" aria-label="Skill order by level">{{range $i, $st := .}}<li class="k-{{$st.Key}}{{if $st.Done}} done{{end}}{{if $st.Next}} next{{end}}" title="Level {{add $i 1}}: {{$st.Key}}"><span>{{add $i 1}}</span>{{$st.Key}}</li>{{end}}</ol>
+  {{end}}
+</div>
+{{end}}{{end}}

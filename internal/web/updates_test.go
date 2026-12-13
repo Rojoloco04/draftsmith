@@ -99,7 +99,7 @@ func TestLiveExtrasWithoutScout(t *testing.T) {
 		{RiotID: "Me#NA1", Champion: "Ahri", Team: "ORDER", Position: "MIDDLE", Items: []liveclient.Item{{ID: 1056, Count: 1, Price: 400}}},
 		{RiotID: "Rival#EUW", Champion: "Zed", Team: "CHAOS", Position: "MIDDLE", Items: []liveclient.Item{{ID: 1036, Count: 1, Price: 350}}},
 	}}, nil)
-	_, body := get(t, ts, "/champ-select")
+	_, body := get(t, ts, "/in-game")
 	expect(t, body, "This game", "Item gold by lane", ">&#43;50<")
 	if strings.Contains(body, "Your team</h3>") {
 		t.Error("an empty lobby showed without scouting")

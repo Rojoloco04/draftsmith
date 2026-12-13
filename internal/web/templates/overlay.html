@@ -1,6 +1,6 @@
 {{/* The champ select board alone, for the overlay window docked beside
-     the League client (serve, unless --no-overlay), or any narrow window. It follows
-     the same event stream as /champ-select. */}}
+     the League client (serve, unless --no-overlay), or any narrow window:
+     the draft, then the game once it starts. */}}
 {{define "overlay"}}<!doctype html>
 <html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
 <head>
@@ -18,8 +18,11 @@
   <img src="{{asset "icon.svg"}}" alt="" width="16" height="16"><span>Draftsmith</span>
   <button type="button" class="ov-hide" hidden title="Hide until the next champ select" aria-label="Hide until the next champ select">&times;</button>
 </header>
-<main id="cs" class="cs" data-stream="/champ-select/events">
-{{template "board" .CS}}
+<main id="cs" class="cs" data-stream="/overlay/events">
+{{template "overlayBoard" .CS}}
 </main>
 </body>
 </html>{{end}}
+
+{{/* The overlay's live part (csView). */}}
+{{define "overlayBoard"}}{{if .InGame}}<span hidden data-phase="{{.Phase}}"></span>{{template "gameLive" .}}{{else}}{{template "board" .}}{{end}}{{end}}

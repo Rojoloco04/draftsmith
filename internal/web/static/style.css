@@ -962,3 +962,25 @@ header.top { background: linear-gradient(var(--header-a), var(--header-b)); bord
   .sp-form { grid-column: 2 / -1; flex-direction: row; gap: 10px; justify-content: flex-start; }
 }
 .sp-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+/* Lane matchup tips in game */
+.lt-head { display: flex; align-items: center; gap: 14px; }
+.lt-icons { display: flex; align-items: center; gap: 8px; flex: none; }
+.lt-vs { color: var(--muted); font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.lt-title { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.lt-title h2 { margin: 0; }
+.lt-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.lt-adv.you { border-color: var(--pos); color: var(--pos); }
+.lt-adv.them { border-color: var(--neg); color: var(--neg); }
+.cs .tag.soft, .lt .tag.soft { background: var(--surface-3); color: var(--muted); }
+.lt-tip { margin: 14px 0 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: var(--radius-sm); }
+.lt-tip p { margin: 0; line-height: 1.5; }
+.lt-tip cite { display: block; margin-top: 4px; color: var(--muted); font-size: .75rem; font-style: normal; }
+.lt-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px 28px; margin-top: 16px; }
+.lt-cols h3 { margin: 0 0 8px; font-size: .95rem; }
+.lt-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.45; }
+.lt-abilities { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lt-abilities li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.lt-abilities .key { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; font-size: .8rem; font-weight: 750; color: #fff; background: var(--k); }
+.overlay .lt-icons .icon.lg { width: 36px; height: 36px; }
+.overlay .lt-icons img { width: 36px; height: 36px; }

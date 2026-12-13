@@ -14,7 +14,16 @@ type fakeMeta struct {
 	tl       meta.TierList
 	tlErr    error
 	analysis map[string]meta.Analysis // key/position
+	matchups map[string]meta.Matchup  // key/opponent/position
 	asked    []string
+}
+
+func (f *fakeMeta) Matchup(_ context.Context, key, opp, pos string) (meta.Matchup, error) {
+	m, ok := f.matchups[key+"/"+opp+"/"+pos]
+	if !ok {
+		return meta.Matchup{}, meta.ErrNoData
+	}
+	return m, nil
 }
 
 func (f *fakeMeta) TierList(context.Context) (meta.TierList, error) { return f.tl, f.tlErr }
