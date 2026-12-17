@@ -8,3 +8,5 @@ data/
 report.md
 games.jsonl
 .claude/settings.local.json
+/draftsmith.exe.WebView2/
+/EBWebView/
