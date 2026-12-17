@@ -35,6 +35,7 @@
   </section>
 
   <section class="cs-picks" aria-label="{{if .Locked}}Your pick{{else}}Suggestions{{end}}">
+    {{with .Trouble}}<p class="cs-trouble small" role="status"><span class="spin"></span>{{.}}</p>{{end}}
     {{with .Comp.String}}<p class="cs-comp muted small" title="Your teammates' picks and hovers. Damage type and frontline come from Riot's champion classes; picks that fill a gap score higher."><span class="label">Your team</span> {{.}}</p>{{end}}
     {{range .Counters}}{{template "counters" (dict "C" . "Patch" $patch "Position" $.Board.Position)}}{{end}}
     {{with .Note}}<div class="card empty"><p>{{.}}</p></div>{{end}}
@@ -99,10 +100,10 @@
     {{range $p.Vs}}
     <li>
       <span class="icon" data-initials="{{initials .Name}}"><img src="{{champImg .Key $.Patch}}" alt="" width="32" height="32"></span>
-      <span>{{if .Games}}<strong class="{{wrClass .WinRate}}">{{pct1 .WinRate}}</strong> into {{.Name}}{{else}}No matchup data vs {{.Name}}{{end}}</span>
+      <span>{{if .Loading}}<span class="muted"><span class="spin"></span>Loading the matchup vs {{.Name}}…</span>{{else if .Games}}<strong class="{{wrClass .WinRate}}">{{pct1 .WinRate}}</strong> into {{.Name}}{{else}}<span class="muted">OP.GG has no games of it into {{.Name}}</span>{{end}}</span>
       <span class="muted small">{{pct .Odds}} your laner{{if .Games}} · {{thousands .Games}} games{{end}}</span>
     </li>
-    {{else}}<li class="muted">Your lane opponent isn't picked yet.</li>{{end}}
+    {{else}}<li class="muted">No likely lane opponent yet.</li>{{end}}
   </ul>
   {{end}}
 

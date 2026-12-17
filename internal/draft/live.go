@@ -16,7 +16,8 @@ import (
 
 // Source is the OP.GG data Live uses; *meta.Service implements it.
 type Source interface {
-	TierList(ctx context.Context) (meta.TierList, error) // read once, by Start
+	TierList(ctx context.Context) (meta.TierList, error)
+	Champions(ctx context.Context) (meta.Champions, error)
 	MatchupTable(ctx context.Context, key, position string) ([]meta.Counter, error)
 	Matchup(ctx context.Context, key, opponent, position string) (meta.Matchup, error)
 	Analysis(ctx context.Context, key, position string) (meta.Analysis, error)
@@ -29,17 +30,39 @@ const Top = 3
 // page for that matchup rather than the champion's usual one.
 const LikelyOdds = 0.5
 
+// ShowOdds is the least chance an enemy is my laner for a pick's card to
+// name the matchup. Below it the line was noise ("no matchup data vs
+// Ivern, mid 6%").
+const ShowOdds = 0.1
+
+// Workers is how many OP.GG fetches Live runs at once.
+const Workers = 3
+
+// RetryEvery is how long a fetch that failed (OP.GG down or slow, not
+// "no data") waits before it's tried again. Failures used to stick until
+// restart, so one bad minute cost every later champ select its matchups.
+var RetryEvery = 15 * time.Second
+
+// LoadRetry is the first wait before the tier list or champion table is
+// asked for again after a failure; it doubles up to two minutes.
+var LoadRetry = 5 * time.Second
+
+// startWait is how long Start waits for the tier list and champion table
+// before carrying on without them (they keep loading in the background).
+var startWait = 15 * time.Second
+
 // Live turns champ select updates into suggestions. Update scores from
 // whatever is cached and returns at once; missing OP.GG data is fetched in
 // the background, and the suggestions are logged again when it arrives.
 // It only reads and logs: it never acts in the client.
 type Live struct {
 	Meta     Source
-	Games    []analysis.Game // my games, for my record per champion
+	Games    []analysis.Game // my games, for my record per champion (SetGames to change)
 	Base     float64         // my overall win rate
 	MinGames int
 	// Key maps a champion id to its Riot key ("" if unknown); Name a Riot
-	// key to a display name (nil shows keys).
+	// key to a display name. When nil, both come from OP.GG's champion
+	// table, which Start loads and keeps retrying until it has it.
 	Key  func(id int) string
 	Name func(key string) string
 	Log  *log.Logger
@@ -54,18 +77,30 @@ type Live struct {
 	ctx     context.Context
 	tl      meta.TierList
 	tlErr   error
+	tlOK    bool // a tier list has loaded
+	champs  map[int]meta.Champion
+	names   map[string]string // Riot key -> display name
 	sess    lcu.Session
 	sessAt  time.Time // when sess was read, for the timer
 	have    bool
 	tables  map[string][]meta.Counter // key/position
 	runes   map[string]runeResult     // key/opponent/position
+	loaded  time.Time                 // when tables and runes were last emptied
 	pending map[string]bool
-	// queue holds background fetches; urgent ones (my own champion's rune
-	// page) go first.
+	// trouble is the last OP.GG failure while fetching, shown on the
+	// board until a fetch succeeds.
+	trouble string
+	// queue holds background fetches; urgent ones (my own champion, the
+	// enemy laner's counters) go first.
 	queue, urgent chan func()
 	last          view
 	lastB         string // last board's fingerprint
 }
+
+// cacheFor is how long fetched matchups and rune pages are kept in memory
+// between champ selects; OP.GG refreshes daily and the SQLite cache keeps
+// refetching cheap.
+const cacheFor = 6 * time.Hour
 
 // view is what Live shows for one champ select state: a header, and
 // for each suggestion (or my locked pick) its reason and rune page.
@@ -121,57 +156,180 @@ func (r runeResult) String() string {
 	return s
 }
 
-// Start loads the tier list and begins the background fetcher; it stops
-// with ctx. The tier list is read once here, so champ select updates never
-// wait on OP.GG.
+// Start begins the background fetchers and loads the tier list and (with
+// Key unset) the champion table, waiting up to a few seconds for them so
+// the first champ select doesn't. Whatever isn't in by then keeps loading
+// in the background, retried until it arrives; it stops with ctx.
 func (l *Live) Start(ctx context.Context) {
-	tl, err := l.Meta.TierList(ctx)
 	l.mu.Lock()
-	l.tl, l.tlErr = tl, err
 	l.ctx = ctx
 	l.tables = map[string][]meta.Counter{}
 	l.runes = map[string]runeResult{}
+	l.loaded = time.Now()
 	l.pending = map[string]bool{}
-	l.queue = make(chan func(), 64)
-	l.urgent = make(chan func(), 16)
+	l.queue = make(chan func(), 256)
+	l.urgent = make(chan func(), 64)
+	l.tlErr = errors.New("loading OP.GG's tier list")
 	l.mu.Unlock()
-	go func() {
-		for {
-			select {
-			case f := <-l.urgent:
-				f()
-				continue
-			default:
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case f := <-l.urgent:
-				f()
-			case f := <-l.queue:
-				f()
-			}
+	for i := 0; i < Workers; i++ {
+		go l.work(ctx)
+	}
+	// Wait for each loader's first answer; they carry on retrying.
+	tl, ch := make(chan struct{}), make(chan struct{})
+	go l.loadTierList(ctx, tl)
+	go l.loadChampions(ctx, ch)
+	timeout := time.After(startWait)
+	for _, c := range []chan struct{}{tl, ch} {
+		select {
+		case <-c:
+		case <-timeout:
+			return
+		case <-ctx.Done():
+			return
 		}
-	}()
+	}
+}
+
+// once closes c the first time it's called.
+func once(c chan struct{}) func() {
+	var o sync.Once
+	return func() { o.Do(func() { close(c) }) }
+}
+
+// work runs background fetches, urgent ones first, until ctx is done.
+func (l *Live) work(ctx context.Context) {
+	for {
+		select {
+		case f := <-l.urgent:
+			f()
+			continue
+		default:
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case f := <-l.urgent:
+			f()
+		case f := <-l.queue:
+			f()
+		}
+	}
+}
+
+// loadTierList reads the tier list, retrying with backoff until it has
+// one, then refreshes it daily. first is closed after the first try.
+func (l *Live) loadTierList(ctx context.Context, first chan struct{}) {
+	tried := once(first)
+	defer tried()
+	wait := LoadRetry
+	for {
+		tl, err := l.Meta.TierList(ctx)
+		tried()
+		if ctx.Err() != nil {
+			return
+		}
+		l.mu.Lock()
+		if err == nil || !l.tlOK { // keep a good list over a failed refresh
+			l.tl, l.tlErr = tl, err
+		}
+		l.tlOK = l.tlOK || err == nil
+		l.mu.Unlock()
+		next := 24 * time.Hour
+		if err != nil {
+			l.Log.Printf("OP.GG tier list: %v (retrying in %s)", err, wait)
+			next, wait = wait, min(wait*2, 2*time.Minute)
+		} else {
+			wait = LoadRetry
+		}
+		l.refresh()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(next):
+		}
+	}
+}
+
+// loadChampions reads OP.GG's champion table for ids and names, unless
+// Key is set, retrying with backoff until it has it. first is closed
+// after the first try.
+func (l *Live) loadChampions(ctx context.Context, first chan struct{}) {
+	tried := once(first)
+	defer tried()
+	if l.Key != nil {
+		return
+	}
+	wait := LoadRetry
+	for {
+		list, err := l.Meta.Champions(ctx)
+		tried()
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil && len(list.List) > 0 {
+			byID, names := map[int]meta.Champion{}, map[string]string{}
+			for _, c := range list.List {
+				byID[c.ID], names[c.Key] = c, c.Name
+			}
+			l.mu.Lock()
+			l.champs, l.names = byID, names
+			l.mu.Unlock()
+			l.refresh()
+			return
+		}
+		if err == nil {
+			err = errors.New("empty champion table")
+		}
+		l.Log.Printf("OP.GG champion table: %v (retrying in %s)", err, wait)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, 2*time.Minute)
+	}
+}
+
+// ChampName is a champion's display name by id, "" until the champion
+// table is in (or with Key set, when it's never loaded).
+func (l *Live) ChampName(id int) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.champs[id].Name
+}
+
+// SetGames replaces my games and base win rate (after a sync brings new
+// ones), so the next champ select scores my current pool.
+func (l *Live) SetGames(games []analysis.Game, base float64) {
+	l.rmu.Lock()
+	defer l.rmu.Unlock()
+	l.Games, l.Base = games, base
 }
 
 // Warm fetches matchup tables for my pool in position ("" for the lane I
 // play most) ahead of champ select, so the first suggestions don't wait on
 // OP.GG.
 func (l *Live) Warm(position string) {
+	l.rmu.Lock()
+	defer l.rmu.Unlock()
 	if position == "" {
 		position = l.mainPosition()
 	}
 	for _, c := range l.pool(position) {
-		l.fetchTable(c, position)
+		l.fetchTable(c, position, false)
 	}
 }
 
 // Reset forgets the last champ select, so the next one logs from scratch.
+// Matchups and rune pages fetched more than cacheFor ago are dropped too,
+// to be fetched fresh (a new patch, OP.GG's daily update).
 func (l *Live) Reset() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.have, l.last, l.lastB = false, view{}, ""
+	if !l.loaded.IsZero() && time.Since(l.loaded) > cacheFor {
+		l.tables, l.runes, l.loaded = map[string][]meta.Counter{}, map[string]runeResult{}, time.Now()
+	}
 }
 
 // Update handles a champ select update.
@@ -193,6 +351,9 @@ func (l *Live) refresh() {
 		return
 	}
 	v, b := l.render(s, at)
+	l.mu.Lock()
+	b.Trouble = l.trouble
+	l.mu.Unlock()
 	fp := b.fingerprint()
 	l.mu.Lock()
 	prev, prevB := l.last, l.lastB
@@ -242,8 +403,13 @@ func (l *Live) render(s lcu.Session, at time.Time) (view, Board) {
 		return view{head: "suggestions: no lane assigned and no games to guess one from"}, b
 	}
 	if err != nil {
-		b.Note = "No OP.GG tier list: " + err.Error()
-		return view{head: "suggestions: no OP.GG tier list: " + err.Error()}, b
+		l.mu.Lock()
+		ok := l.tlOK
+		l.mu.Unlock()
+		if !ok {
+			b.Note = "Waiting for OP.GG's tier list (" + err.Error() + "). Suggestions show up as soon as it's in."
+			return view{head: "suggestions: waiting for OP.GG's tier list: " + err.Error()}, b
+		}
 	}
 
 	var taken, hovered, allies []string
@@ -314,7 +480,7 @@ func (l *Live) render(s lcu.Session, at time.Time) (view, Board) {
 	if id := pickOrHover(me); id != 0 {
 		myHover = l.key(id)
 		if !gone[norm(myHover)] && !containsKey(pool, myHover) {
-			l.tablesFor([]string{myHover}, position)
+			l.urgentTables([]string{myHover}, position)
 		}
 	}
 	sug := Suggest(Input{
@@ -391,7 +557,18 @@ func (l *Live) usualRunes(champ, position string) (runeResult, bool) {
 	return r, ok && r.ok
 }
 
+// tablesFor returns the matchup tables in hand for champs, queuing
+// fetches for the rest.
 func (l *Live) tablesFor(champs []string, position string) map[string][]meta.Counter {
+	return l.tables4(champs, position, false)
+}
+
+// urgentTables is tablesFor with the fetches put ahead of the rest.
+func (l *Live) urgentTables(champs []string, position string) map[string][]meta.Counter {
+	return l.tables4(champs, position, true)
+}
+
+func (l *Live) tables4(champs []string, position string, urgent bool) map[string][]meta.Counter {
 	out := map[string][]meta.Counter{}
 	for _, c := range champs {
 		l.mu.Lock()
@@ -400,7 +577,7 @@ func (l *Live) tablesFor(champs []string, position string) map[string][]meta.Cou
 		if ok {
 			out[c] = t
 		} else {
-			l.fetchTable(c, position)
+			l.fetchTable(c, position, urgent)
 		}
 	}
 	return out
@@ -424,44 +601,103 @@ func pickOrHover(m lcu.Member) int {
 	return m.ChampionPickIntent
 }
 
-func (l *Live) fetchTable(champ, position string) {
+// transient reports whether err is worth retrying: anything but OP.GG
+// answering that it has no data or won't serve the request, or Live
+// shutting down.
+func (l *Live) transient(err error) bool {
+	return err != nil && !errors.Is(err, meta.ErrNoData) && !errors.Is(err, meta.ErrRefused) && l.ctx.Err() == nil
+}
+
+// failed notes a transient OP.GG failure for the board and logs it.
+func (l *Live) failed(what string, err error) {
+	l.Log.Printf("OP.GG %s: %v (retrying in %s)", what, err, RetryEvery)
+	l.mu.Lock()
+	l.trouble = "OP.GG didn't answer for " + what + "; retrying."
+	l.mu.Unlock()
+}
+
+// fine clears the board's OP.GG warning after a fetch that worked.
+func (l *Live) fine() {
+	l.mu.Lock()
+	l.trouble = ""
+	l.mu.Unlock()
+}
+
+func (l *Live) fetchTable(champ, position string, urgent bool) {
 	k := "table/" + champ + "/" + position
-	l.enqueue(k, false, func() {
+	l.enqueue(k, urgent, func() bool {
 		t, err := l.Meta.MatchupTable(l.ctx, champ, position)
-		if err != nil && !errors.Is(err, meta.ErrNoData) && l.ctx.Err() == nil {
-			l.Log.Printf("OP.GG matchups for %s %s: %v", l.name(champ), meta.PositionName(position), err)
+		if l.transient(err) {
+			// Not stored: still "loading" on the board, and fetched
+			// again after RetryEvery.
+			l.failed(l.name(champ)+"'s "+meta.PositionName(position)+" matchups", err)
+			return false
 		}
+		if l.ctx.Err() != nil {
+			return false
+		}
+		l.fine()
 		l.mu.Lock()
-		l.tables[champ+"/"+position] = t // nil on failure: scored without matchups, not retried
+		l.tables[champ+"/"+position] = t // nil when OP.GG has none: scored without matchups
 		l.mu.Unlock()
+		return true
 	})
 }
 
 func (l *Live) fetchRunes(champ, opp, position string, urgent bool) {
 	k := "runes/" + champ + "/" + opp + "/" + position
-	l.enqueue(k, urgent, func() {
+	l.enqueue(k, urgent, func() bool {
 		r := runeResult{}
+		var merr error
 		if opp != "" {
-			if m, err := l.Meta.Matchup(l.ctx, champ, opp, position); err == nil && len(m.Runes) > 0 {
+			m, err := l.Meta.Matchup(l.ctx, champ, opp, position)
+			if err == nil && len(m.Runes) > 0 {
 				r = runeResult{page: m.Runes[0], build: m.Build, vs: opp, ok: true}
+			}
+			if l.transient(err) {
+				merr = err
 			}
 		}
 		if !r.ok {
-			if a, err := l.Meta.Analysis(l.ctx, champ, position); err == nil && len(a.Runes.Primary) > 0 {
+			a, err := l.Meta.Analysis(l.ctx, champ, position)
+			if err == nil && len(a.Runes.Primary) > 0 {
 				r = runeResult{page: a.Runes, build: a.Build, ok: true}
-			} else if err != nil && !errors.Is(err, meta.ErrNoData) && l.ctx.Err() == nil {
-				l.Log.Printf("OP.GG runes for %s %s: %v", l.name(champ), meta.PositionName(position), err)
+			}
+			if l.transient(err) {
+				l.failed(l.name(champ)+"'s rune page", err)
+				return false
 			}
 		}
+		if l.ctx.Err() != nil {
+			return false
+		}
+		if merr != nil {
+			// The matchup page failed but the usual one came: show that
+			// meanwhile, and try the matchup again. (Names first: name
+			// takes l.mu.)
+			me, them := l.name(champ), l.name(opp)
+			l.Log.Printf("OP.GG matchup %s vs %s: %v (retrying in %s)", me, them, merr, RetryEvery)
+			l.mu.Lock()
+			if r.ok {
+				l.runes[champ+"//"+position] = r
+			}
+			l.trouble = "OP.GG didn't answer for " + me + "'s matchup rune page; retrying."
+			l.mu.Unlock()
+			return false
+		}
 		l.mu.Lock()
+		l.trouble = ""
 		l.runes[champ+"/"+opp+"/"+position] = r
 		l.mu.Unlock()
+		return true
 	})
 }
 
 // enqueue runs f in the background once per key, then refreshes the
-// suggestions with what it fetched. Urgent jobs run before the rest.
-func (l *Live) enqueue(key string, urgent bool, f func()) {
+// suggestions with what it fetched. Urgent jobs run before the rest. When
+// f reports it didn't get an answer, the key is free to be queued again
+// after RetryEvery (the next update or the refresh then does).
+func (l *Live) enqueue(key string, urgent bool, f func() bool) {
 	l.mu.Lock()
 	if l.pending == nil || l.pending[key] {
 		l.mu.Unlock()
@@ -474,7 +710,14 @@ func (l *Live) enqueue(key string, urgent bool, f func()) {
 	}
 	l.mu.Unlock()
 	job := func() {
-		f()
+		if !f() {
+			time.AfterFunc(RetryEvery, func() {
+				l.mu.Lock()
+				delete(l.pending, key)
+				l.mu.Unlock()
+				l.refresh()
+			})
+		}
 		l.refresh()
 	}
 	select {
@@ -537,10 +780,15 @@ func likelyLaner(o RoleOdds, position string) string {
 }
 
 func (l *Live) key(id int) string {
-	if id == 0 || l.Key == nil {
+	if id <= 0 {
 		return ""
 	}
-	return l.Key(id)
+	if l.Key != nil {
+		return l.Key(id)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.champs[id].Key
 }
 
 func (l *Live) name(key string) string {
@@ -548,6 +796,12 @@ func (l *Live) name(key string) string {
 		if n := l.Name(key); n != "" {
 			return n
 		}
+	}
+	l.mu.Lock()
+	n := l.names[key]
+	l.mu.Unlock()
+	if n != "" {
+		return n
 	}
 	return key
 }

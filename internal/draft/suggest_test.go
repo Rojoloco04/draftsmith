@@ -40,8 +40,9 @@ func TestSuggestRealDraft(t *testing.T) {
 
 	in := Input{
 		Position: "mid", Games: mine, Base: 0.5, MinGames: 2, TierList: tl,
-		Odds:     Roles(tl, []string{"Seraphine", "Xayah", "Katarina", "Rengar", "Renekton"}, nil),
-		Matchups: map[string][]meta.Counter{"Galio": galioTable(t)},
+		Odds: Roles(tl, []string{"Seraphine", "Xayah", "Katarina", "Rengar", "Renekton"}, nil),
+		// Vladimir's table came back empty (OP.GG has none).
+		Matchups: map[string][]meta.Counter{"Galio": galioTable(t), "Vladimir": nil},
 		Taken:    []string{"Ahri"},
 		Hovered:  []string{"vladimir"},
 	}
@@ -83,6 +84,16 @@ func TestSuggestRealDraft(t *testing.T) {
 	}
 	if r := v.Reason("mid", nil); !strings.Contains(r, "no matchup data vs Katarina") || !strings.Contains(r, "a teammate is hovering it") {
 		t.Errorf("Vladimir reason: %s", r)
+	}
+
+	// A table that hasn't arrived yet reads as loading, not as missing.
+	delete(in.Matchups, "Vladimir")
+	for _, s := range Suggest(in) {
+		if s.Champion == "Vladimir" {
+			if !s.Opponents[0].Loading || !strings.Contains(s.Reason("mid", nil), "matchup vs Katarina loading") {
+				t.Errorf("unloaded table: %+v", s.Opponents[0])
+			}
+		}
 	}
 }
 

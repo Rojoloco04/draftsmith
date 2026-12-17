@@ -269,7 +269,13 @@ type Analysis struct {
 }
 
 // ErrNoData means OP.GG has no stats for that champion in that position.
+// It's an answer, not a failure: asking again won't change it today.
 var ErrNoData = errors.New("OP.GG has no data for that champion and position")
+
+// ErrRefused wraps a tool's own error answer ("Invalid position or
+// champion specified"), as opposed to OP.GG being unreachable or slow.
+// Like ErrNoData, retrying the same question won't help.
+var ErrRefused = errors.New("OP.GG refused the request")
 
 // analysisVersion is part of the analysis cache key. Bump it when the
 // requested fields change, so copies cached without them are fetched again

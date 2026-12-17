@@ -35,6 +35,8 @@ type Board struct {
 
 	// Note says why there are no suggestions, when there are none.
 	Note string
+	// Trouble is set while OP.GG fetches are failing (they're retried).
+	Trouble string
 	// Picks are the top suggestions, best first. Once I've locked in it
 	// holds only my champion, with Locked set.
 	Picks  []Pick
@@ -89,6 +91,7 @@ type Versus struct {
 	Odds    float64 // chance they're my laner
 	WinRate float64 // my champion into them (NaN without data)
 	Games   int     // OP.GG games in the matchup
+	Loading bool    // the matchup table isn't here yet
 }
 
 // Rune states.
@@ -175,10 +178,10 @@ func (l *Live) pick(champ string, sg *Suggestion, position, opp string, urgent b
 		p.Suggestion, p.Scored = *sg, true
 		p.Reason = sg.Reason(position, l.Name)
 		for _, o := range sg.Opponents {
-			if len(p.Vs) == 2 {
+			if len(p.Vs) == 2 || o.Odds < ShowOdds {
 				break
 			}
-			p.Vs = append(p.Vs, Versus{Champ: Champ{Key: o.Champion, Name: l.name(o.Champion)}, Odds: o.Odds, WinRate: o.WinRate, Games: o.Games})
+			p.Vs = append(p.Vs, Versus{Champ: Champ{Key: o.Champion, Name: l.name(o.Champion)}, Odds: o.Odds, WinRate: o.WinRate, Games: o.Games, Loading: o.Loading})
 		}
 	}
 	r, loaded := l.runeFor(champ, opp, position, urgent)

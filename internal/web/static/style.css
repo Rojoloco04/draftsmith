@@ -611,6 +611,7 @@ td.items img, td.items .slot { margin-right: 3px; }
 
 .cs-picks { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cs-picks > .card { margin: 0; }
+.cs-trouble { margin: 0; padding: 8px 12px; border: 1px solid var(--gold-line); border-left: 3px solid var(--gold); background: var(--accent-soft); color: var(--heading); }
 .cs-pick.first { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .cs-pick-head { display: flex; align-items: center; gap: 14px; }
 .cs-rank { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .75rem; font-weight: 750; background: var(--surface-3); color: var(--muted); }

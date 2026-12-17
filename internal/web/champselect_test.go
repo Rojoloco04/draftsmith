@@ -91,7 +91,7 @@ func TestChampSelectPage(t *testing.T) {
 		"Galio", "58%", "You're 6-2 on it", "51.0%", "53.0%</strong> into Katarina", "4.2k games",
 		"Runes vs Katarina", "Arcane Comet",
 		`class="spell-row cs-spells"`, "<span>Flash</span>", "<span>Teleport</span>", "67% pick vs Katarina",
-		"Vladimir", "not on OP.GG's Mid list", "No matchup data vs Katarina", "Loading from OP.GG",
+		"Vladimir", "not on OP.GG's Mid list", "OP.GG has no games of it into Katarina", "Loading from OP.GG",
 		"Counters to</span><strong>Katarina", "55.3%", "Lissandra", "1.8k games", `class="mine"`,
 	)
 

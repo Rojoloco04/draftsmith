@@ -96,7 +96,8 @@ func (l *Live) counters(s lcu.Session, odds RoleOdds, position string, taken []s
 	var out []Counters
 	for _, c := range cands {
 		cs := Counters{Enemy: Champ{Key: c.key, Name: l.name(c.key)}, Odds: c.odds, State: RunesLoading}
-		if t, ok := l.tablesFor([]string{c.key}, position)[c.key]; ok && len(t) == 0 {
+		// Urgent: this is what I'm picking into right now.
+		if t, ok := l.urgentTables([]string{c.key}, position)[c.key]; ok && len(t) == 0 {
 			cs.State = RunesNone
 		} else if ok {
 			cs.State = RunesOK

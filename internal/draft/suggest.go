@@ -58,6 +58,9 @@ type Opponent struct {
 	Odds     float64 // chance they're my laner
 	WinRate  float64 // my champion into them, smoothed (NaN without data)
 	Games    int     // OP.GG games in the matchup (0 without data)
+	// Loading is set when there's no matchup table for my champion yet
+	// (as opposed to one without this opponent).
+	Loading bool
 }
 
 // Suggestion is one champion to consider, with the numbers behind it.
@@ -137,12 +140,12 @@ func Suggest(in Input) []Suggestion {
 		s.Personal = st.AdjustedWR(prior)
 
 		lane := in.Odds.Lane(in.Position)
-		table := in.Matchups[champ]
+		table, haveTable := in.Matchups[champ]
 		for i, enemy := range in.Odds.Champions {
 			if enemy == "" || i >= len(lane) || lane[i] < MinOpponentOdds {
 				continue
 			}
-			o := Opponent{Champion: enemy, Odds: lane[i], WinRate: math.NaN()}
+			o := Opponent{Champion: enemy, Odds: lane[i], WinRate: math.NaN(), Loading: !haveTable}
 			if row, ok := findCounter(table, enemy); ok {
 				o.Games = row.Play
 				o.WinRate = (float64(row.Win) + MatchupWeight*metaWR) / (float64(row.Play) + MatchupWeight)
@@ -190,7 +193,9 @@ func (s Suggestion) Reason(position string, name func(string) string) string {
 			break
 		}
 		where := fmt.Sprintf("%s %s", strings.ToLower(meta.PositionName(position)), analysis.Pct(o.Odds))
-		if math.IsNaN(o.WinRate) {
+		if o.Loading {
+			mu = append(mu, fmt.Sprintf("matchup vs %s loading (%s)", name(o.Champion), where))
+		} else if math.IsNaN(o.WinRate) {
 			mu = append(mu, fmt.Sprintf("no matchup data vs %s (%s)", name(o.Champion), where))
 		} else {
 			mu = append(mu, fmt.Sprintf("%s into %s (%s)", analysis.Pct(o.WinRate), name(o.Champion), where))

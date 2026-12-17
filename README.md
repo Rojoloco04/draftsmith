@@ -75,6 +75,8 @@ The repo ships a Claude Code skill, `.claude/skills/performance-review`. Open th
 
 ### Champ select
 
+OP.GG data loads in the background and keeps trying: if OP.GG is down or slow when Draftsmith starts, suggestions show up as soon as it answers, and a matchup or rune page that fails to load is fetched again 15 seconds later (the board says it's retrying). Up to three OP.GG requests run at once, with the enemy laner's counters and your own hover first. OP.GG's "no data" answers aren't retried.
+
 `draftsmith watch` follows the League client on the same PC (it reads the client's local API, which only listens on localhost) and, in champ select, logs the draft and suggestions from your pool. `serve` does the same inside the dashboard: the **Champ select** page updates live over server-sent events with both teams, bans, each enemy's likely lane, your top three picks (estimated win rate from your record, OP.GG's win rate and the likely lane matchup) and OP.GG's rune page for each, or just your champion's once you lock in.
 
 Your own hover always gets a card, with its runes fetched ahead of everything else, and with OP.GG's matchups against the likely lane opponent even if you've never played it (scored from the meta alone). Suggestions also weigh your team's comp: a pick that brings magic damage to a mostly AD team (or the reverse), or the team's first tank, scores a little higher, and the board shows your team's damage mix and frontline. Damage type and frontline come from Riot's champion classes in Data Dragon.

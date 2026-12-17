@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rojoloco04/draftsmith/internal/analysis"
 	"github.com/rojoloco04/draftsmith/internal/db"
 	"github.com/rojoloco04/draftsmith/internal/draft"
 	"github.com/rojoloco04/draftsmith/internal/lcu"
@@ -81,7 +82,8 @@ type watchOpts struct {
 // newWatcher sets up a watcher for the local client and, with an index
 // and OP.GG, suggestions from my pool. d and svc may be nil. note says why
 // there won't be suggestions ("" if there will). It may wait on OP.GG for
-// the champion table and tier list (each cached, at most 15s).
+// the champion table and tier list (each cached, at most 15s); if they
+// aren't in by then, they keep loading in the background.
 func newWatcher(ctx context.Context, d *db.DB, svc *meta.Service, o watchOpts, logger *log.Logger) (*watch.Watcher, string) {
 	dirs := lcu.DefaultDirs()
 	if o.leagueDir != "" {
@@ -99,23 +101,29 @@ func newWatcher(ctx context.Context, d *db.DB, svc *meta.Service, o watchOpts, l
 	case svc == nil:
 		return w, "OP.GG data is turned off (--no-meta), and suggestions need it"
 	}
-	names := championTable(ctx, svc, logger)
-	if names != nil {
-		w.Name = func(id int) string { return names.byID[id].Name }
-	}
 	if !o.suggest {
+		if names := championTable(ctx, svc, logger); names != nil {
+			w.Name = func(id int) string { return names.byID[id].Name }
+		}
 		return w, "turned off with --no-suggest"
 	}
-	live, err := newLive(ctx, d, svc, names, o.minGames, logger)
+	live, err := newLive(ctx, d, svc, o.minGames, logger)
 	if err != nil {
 		return w, err.Error()
 	}
+	w.Name = live.ChampName
 	live.OnBoard = o.onBoard
 	w.OnSession = live.Update
 	w.OnPhase = func(p string) {
-		// Kept through the game, so a rune page or build that arrives
-		// after it starts still reaches the in-game card.
-		if p != lcu.PhaseChampSelect && !inGame(p) {
+		switch {
+		case p == lcu.PhaseChampSelect:
+			// Games synced since the last draft count in this one.
+			if games, base, err := soloGames(ctx, d); err == nil && len(games) > 0 {
+				live.SetGames(games, base)
+			}
+		case !inGame(p):
+			// Kept through the game, so a rune page or build that
+			// arrives after it starts still reaches the in-game card.
 			live.Reset()
 		}
 	}
@@ -156,17 +164,28 @@ func championTable(ctx context.Context, svc *meta.Service, logger *log.Logger) *
 }
 
 // newLive sets up suggestions from my solo queue games, and starts
-// fetching OP.GG matchups for my main lane in the background.
-func newLive(ctx context.Context, d *db.DB, svc *meta.Service, champs *champions, minGames int, logger *log.Logger) (*draft.Live, error) {
-	if champs == nil {
-		return nil, fmt.Errorf("no champion table to read the draft with")
-	}
-	games, err := d.Games(ctx, db.GameFilter{Queue: riot.QueueSoloDuo, NoRemakes: true})
+// fetching OP.GG matchups for my main lane in the background. Champion
+// names and the tier list load (and retry) inside Live, so a slow OP.GG
+// at startup no longer turns suggestions off until the next restart.
+func newLive(ctx context.Context, d *db.DB, svc draft.Source, minGames int, logger *log.Logger) (*draft.Live, error) {
+	games, base, err := soloGames(ctx, d)
 	if err != nil {
 		return nil, err
 	}
 	if len(games) == 0 {
 		return nil, fmt.Errorf("no solo queue games indexed")
+	}
+	live := &draft.Live{Meta: svc, Games: games, Base: base, MinGames: minGames, Log: logger}
+	live.Start(ctx)
+	go live.Warm("")
+	return live, nil
+}
+
+// soloGames are my solo queue games and my win rate in them.
+func soloGames(ctx context.Context, d *db.DB) ([]analysis.Game, float64, error) {
+	games, err := d.Games(ctx, db.GameFilter{Queue: riot.QueueSoloDuo, NoRemakes: true})
+	if err != nil || len(games) == 0 {
+		return games, 0, err
 	}
 	wins := 0
 	for _, g := range games {
@@ -174,15 +193,7 @@ func newLive(ctx context.Context, d *db.DB, svc *meta.Service, champs *champions
 			wins++
 		}
 	}
-	live := &draft.Live{
-		Meta: svc, Games: games, Base: float64(wins) / float64(len(games)), MinGames: minGames,
-		Key:  func(id int) string { return champs.byID[id].Key },
-		Name: func(key string) string { return champs.byKey[key].Name },
-		Log:  logger,
-	}
-	live.Start(ctx)
-	live.Warm("")
-	return live, nil
+	return games, float64(wins) / float64(len(games)), nil
 }
 
 // capturingClient records every champ select read for checking field names
