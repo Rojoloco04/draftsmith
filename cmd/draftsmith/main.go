@@ -42,6 +42,8 @@ Usage:
   draftsmith report  [flags]          print a markdown report from the archive
   draftsmith export  [flags]          dump per-game features as JSON lines
   draftsmith watch   [flags]          follow the local League client (champ select helper)
+  draftsmith sim     [flags]          play scripted drafts and games through the dashboard
+                                      against fakes, check each page, screenshot it
   draftsmith meta tools [--schema]    list OP.GG's meta tools
   draftsmith meta call <tool> [json]  call an OP.GG tool and print the result
   draftsmith version
@@ -89,6 +91,8 @@ func main() {
 		err = cmdExport(os.Args[2:])
 	case "watch":
 		err = cmdWatch(ctx, os.Args[2:])
+	case "sim":
+		err = cmdSim(ctx, os.Args[2:])
 	case "meta":
 		err = cmdMeta(ctx, os.Args[2:])
 	case "version":

@@ -71,6 +71,20 @@ Background sync checks for new games every 25 minutes. To pick up a game you jus
 
 OP.GG data (Emerald+, current patch) shows up in three places: the tier list page, with your own record next to each champion; a "your pool vs the meta" card and a meta tier column on the champions page; and an OP.GG card on each champion page with its tier, rates, and best and worst matchups, next to your record against those champions. Responses are cached in `data/draftsmith.db` and refreshed daily. If OP.GG is unreachable, the last copy is shown with its age.
 
+### Simulating a session
+
+`draftsmith sim` checks the whole live flow without playing: it starts the dashboard on a copy of your index, with a fake League client, a fake game (Live Client Data API) and a fake OP.GG that replays the answers cached in your index, then plays scripted scenarios through it: queue and ready check, a draft where you lock in before your lane opponent, one where they lock first (counters), a dodge, blind pick, a game Draftsmith first sees mid-game, the client restarting mid-draft, and OP.GG down at startup, failing every third call, or answering slowly. Each step checks what its page shows, saves the page, and screenshots it with Edge or Chrome. It writes `report.md` next to them and exits non-zero if a step failed.
+
+```sh
+draftsmith sim                                  # every scenario, on your archive
+draftsmith sim --list                           # what each scenario covers
+draftsmith sim --scenario counter-pick,dodge    # just these
+draftsmith sim --synthetic --shots=false        # small synthetic archive, no screenshots
+draftsmith sim --lane bottom --out sim-out      # draft as a bot laner; keep the results in sim-out
+```
+
+Nothing in `data/` changes and nothing goes to Riot or OP.GG. The post-game summary is announced directly (sync is off in the simulation), and the lobby card has no ranks (scouting needs the Riot API). `go test ./cmd/draftsmith` runs every scenario on synthetic data.
+
 ### Performance review with Claude Code
 
 The repo ships a Claude Code skill, `.claude/skills/performance-review`. Open the repo in Claude Code and ask for a review ("how have my last 30 games gone?", "why do I keep losing on Vladimir?"). It reads `data/draftsmith.db` read-only through `review_data.py` (results, roles, champions, laning, DS score, deaths by game phase and map zone, matchups), digs into whatever stands out, and writes a short review with what's working, what's costing games, and one thing to focus on next. You can run the script yourself too: `python .claude/skills/performance-review/review_data.py --last 30`.
@@ -141,6 +155,7 @@ internal/lcu        League client's local API: discovery, champ select, rune pag
 internal/watch      follows the client's gameflow and champ select
 internal/draft      enemy lane guesses, team comp, and pick suggestions from your pool
 internal/liveclient in-game Live Client Data API (your champion's level and items)
+internal/sim        fakes of the League client, the game and OP.GG, and scripted scenarios (draftsmith sim)
 internal/appwin     the desktop app's own window around the dashboard (Windows)
 internal/fixture    synthetic match/timeline JSON (and one scrubbed real game) for tests
 ```
