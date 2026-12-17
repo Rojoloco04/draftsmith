@@ -365,6 +365,16 @@ svg.pool { display: block; width: 100%; height: auto; overflow: visible; }
 .pool .pp-ring { fill: var(--muted); }
 .pool .pp.up .pp-ring { fill: var(--win); }
 .pool .pp:hover .pp-ring, .pool .pp:focus .pp-ring { fill: var(--text); }
+.pool .axis.avg { font-style: italic; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+/* Champions with too few games to plot, under it. */
+.pool-rest { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pool-rest-icons { display: flex; flex-wrap: wrap; gap: 8px 6px; margin-top: 8px; }
+.pool-rest .pr { display: grid; justify-items: center; gap: 2px; width: 38px; color: var(--muted); }
+.pool-rest .pr:hover { text-decoration: none; color: var(--text); }
+.pool-rest .pr .icon { width: 30px; height: 30px; border-radius: 50%; box-shadow: 0 0 0 2px var(--muted); overflow: hidden; }
+.pool-rest .pr.up .icon { box-shadow: 0 0 0 2px var(--win); }
+.pool-rest .pr img { width: 100%; height: 100%; display: block; }
+.pool-rest .pr b { font-size: .68rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Hover details for [data-tip] (app.js) */
 .tip { position: fixed; z-index: 100; pointer-events: none; max-width: 280px; padding: 8px 11px; border-radius: var(--radius-sm); white-space: pre-line;

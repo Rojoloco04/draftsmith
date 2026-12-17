@@ -163,13 +163,7 @@ var funcs = template.FuncMap{
 	"sub":      func(a, b int) int { return a - b },
 	"q":        url.QueryEscape,
 	"path":     func(s string) string { return url.PathEscape(s) },
-	"initials": func(name string) string {
-		r := []rune(champName(name))
-		if len(r) > 2 {
-			r = r[:2]
-		}
-		return string(r)
-	},
+	"initials": initials,
 	"pctBar": func(x float64) string {
 		if math.IsNaN(x) {
 			return "0%"
@@ -360,3 +354,13 @@ var assetVersion = func() string {
 
 // asset is a static file's versioned URL.
 func asset(name string) string { return "/static/" + name + "?v=" + assetVersion }
+
+// initials is a champion's first two letters, for the placeholder behind
+// an icon that hasn't loaded.
+func initials(name string) string {
+	r := []rune(champName(name))
+	if len(r) > 2 {
+		r = r[:2]
+	}
+	return string(r)
+}
