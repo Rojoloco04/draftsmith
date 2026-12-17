@@ -54,8 +54,6 @@ func TestThemeSetting(t *testing.T) {
 	}
 	_, body = get(t, ts, "/tier-list")
 	expect(t, body, `<html lang="en" data-theme="light">`, `content="light"`)
-	_, body = get(t, ts, "/overlay")
-	expect(t, body, `data-theme="light"`)
 
 	// Saving the same theme again doesn't reload.
 	_, _, hdr = postForm(t, ts, "/settings/options", url.Values{"platform": {"na1"}, "queues": {"solo"}, "theme": {"light"}}, true)

@@ -132,9 +132,6 @@ func New(d *db.DB, accounts []Account, logger *log.Logger) (*Server, error) {
 	pages := map[string][]string{
 		"overview": nil, "matches": nil, "match": {"matchbody"}, "champions": nil, "champion": nil, "tierlist": nil,
 		"champselect": {"board"}, "ingame": {"game", "matchbody"}, "error": nil, "settings": nil, "firstsync": nil,
-		// The overlay is the champ select board, then the game, without
-		// the dashboard around them.
-		"overlay": {"board", "game"},
 	}
 	for p, extra := range pages {
 		files := []string{"templates/layout.html", "templates/parts.html"}
@@ -288,8 +285,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /champ-select/events", s.champSelectEvents)
 	mux.HandleFunc("GET /in-game", s.inGamePage)
 	mux.HandleFunc("GET /in-game/events", s.inGameEvents)
-	mux.HandleFunc("GET /overlay", s.overlayPage)
-	mux.HandleFunc("GET /overlay/events", s.overlayEvents)
 	mux.HandleFunc("POST /champ-select/runes", s.importRunesHandler)
 	mux.HandleFunc("GET /updates", s.updatesHandler)
 	mux.HandleFunc("GET /app/info", s.appInfo)

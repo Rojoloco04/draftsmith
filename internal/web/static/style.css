@@ -577,7 +577,7 @@ td.items img, td.items .slot { margin-right: 3px; }
 }
 
 /* Champ select: both teams either side of the suggestions. Narrow
-   windows (the overlay) stack the suggestions first. */
+   windows stack the suggestions first. */
 .cs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .cs-phase { display: flex; align-items: baseline; gap: 12px; }
 .cs-timer { font-size: 1.6rem; font-weight: 750; letter-spacing: -.02em; }
@@ -651,13 +651,13 @@ td.items img, td.items .slot { margin-right: 3px; }
 .skill-order li { display: flex; flex-direction: column; align-items: center; padding: 3px 0 4px; border-radius: 6px; font-size: .72rem; font-weight: 750; color: var(--k); background: color-mix(in srgb, var(--k) 14%, transparent); }
 .skill-order li span { font-size: .6rem; font-weight: 600; color: var(--muted); }
 /* In game, wide windows put the skills, spells and runes beside the
-   items; narrow ones (the overlay, phones) stack them. */
+   items; narrow ones (phones) stack them. */
 .gb-cols { display: grid; gap: 0 28px; }
 .gb-side > :first-child { margin-top: 14px; }
 .gb-note { margin: 14px 0 0; }
 @media (min-width: 1000px) {
-  body:not(.overlay) .gb-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
-  body:not(.overlay) .gb-side .skill-order { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+  .gb-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  .gb-side .skill-order { grid-template-columns: repeat(9, minmax(0, 1fr)); }
 }
 
 /* The in-game build: every option per step, what I own, what's next. */
@@ -700,62 +700,6 @@ td.items img, td.items .slot { margin-right: 3px; }
   .cs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cs-picks { grid-column: 1 / -1; order: -1; }
 }
-/* The overlay (/overlay): one narrow column beside the League client.
-   The client already shows my team, so the overlay leaves it out and
-   puts the enemy team, with each slot's likely lane, in a strip on top. */
-body.overlay { min-height: 0; font-size: 13px; overflow-x: hidden; background: var(--bg); }
-.ov-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .75rem; font-weight: 650; letter-spacing: .02em; }
-.ov-hide { margin-left: auto; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 1.1rem; line-height: 1; cursor: pointer; }
-.ov-hide:hover { background: var(--surface-3); color: var(--text); }
-.ov-hide[hidden] { display: none; }
-.overlay .cs { padding: 10px 12px 14px; }
-.overlay .card { padding: 12px 14px; }
-.overlay .card.empty { padding: 24px 12px; }
-.overlay .card.empty h1 { font-size: 1.15rem; }
-.overlay .cs-head { margin-bottom: 10px; }
-.overlay .cs-timer { font-size: 1.3rem; }
-.overlay .cs-lane { padding: 3px 10px; font-size: .8rem; }
-.overlay .cs-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.overlay .cs-team.ally { display: none; }
-.overlay .cs-team.enemy { order: -2; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-.overlay .cs-team.enemy .cs-bans { grid-column: 1 / -1; justify-content: flex-start; min-height: 0; }
-.overlay .cs-team.enemy .cs-slot { flex-direction: column; gap: 4px; padding: 6px 2px; text-align: center; border-right: 1px solid var(--line); border-top: 3px solid var(--loss); box-shadow: none; }
-.overlay .cs-slot .icon.lg { width: 40px; height: 40px; }
-.overlay .cs-slot-text { align-items: center; width: 100%; }
-.overlay .cs-slot-text strong { max-width: 100%; font-size: .72rem; font-weight: 650; line-height: 1.2;
-  white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.overlay .cs-team.enemy .cs-slot .role-line { justify-content: center; gap: 2px; font-size: .7rem; }
-.overlay .cs-slot .pos-name, .overlay .cs-slot .tag { display: none; }
-.overlay .cs-picks { gap: 8px; }
-.overlay .cs-pick-head { gap: 10px; flex-wrap: nowrap; }
-.overlay .cs-pick-head .icon.xl { width: 48px; height: 48px; }
-.overlay .cs-pick-name h2 { font-size: 1.05rem; }
-.overlay .cs-pick-name .muted { font-size: .75rem; }
-.overlay .cs-score strong { font-size: 1.4rem; }
-.overlay .cs-vs { margin-top: 10px; }
-.overlay .cs-vs .small { margin-left: 0; flex-basis: 100%; padding-left: 42px; margin-top: -4px; }
-.overlay .cs-runes { margin-top: 10px; padding-top: 8px; }
-.overlay .cs-spells { margin-top: 10px; padding-top: 8px; gap: 6px; }
-.overlay .build { margin-top: 10px; padding-top: 10px; gap: 8px; }
-.overlay .build-items img { width: 26px; height: 26px; }
-.overlay .build-row > .small { flex-basis: 100%; margin-left: 54px; margin-top: -6px; }
-.overlay .gb-sec { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.overlay .gb-sec > .label { padding-top: 0; }
-.overlay .it img { width: 26px; height: 26px; }
-@media (max-width: 560px) {
-  .gb-sec { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .gb-sec > .label { padding-top: 0; }
-}
-.overlay .skill-order { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-.overlay .gb-skills .skill-order { grid-template-columns: repeat(9, minmax(0, 1fr)); }
-.overlay .cs-meta { display: block; }
-.overlay .cs-dot { display: none; }
-.overlay .cs-slot-text .picking { display: none; }
-.overlay .cs-spells .sp { width: 24px; height: 24px; }
-.overlay .cs-spells .small { flex-basis: 100%; margin-left: 0; }
-.overlay .runepage { gap: 8px; }
-.overlay .tree { padding: 10px 12px; }
-html:has(body.overlay) { scrollbar-width: thin; }
 
 @media (max-width: 560px) {
   .gb-skills .skill-order { grid-template-columns: repeat(9, minmax(0, 1fr)); }
@@ -808,7 +752,6 @@ header.top { background: linear-gradient(var(--header-a), var(--header-b)); bord
 .icon { border-radius: 2px; box-shadow: 0 0 0 1px var(--gold-line); }
 .pool .q-label { font-family: var(--serif); }
 .tip { border-radius: 0; border-color: var(--gold-line); }
-.ov-bar span { font-family: var(--serif); text-transform: uppercase; letter-spacing: .12em; color: var(--heading); }
 
 /* Header controls: settings, and the sync control while a sync runs (a
    forge-lit button, its icon turning, a gold sheen along the bottom). */
@@ -982,5 +925,3 @@ header.top { background: linear-gradient(var(--header-a), var(--header-b)); bord
 .lt-abilities { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .lt-abilities li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 .lt-abilities .key { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; font-size: .8rem; font-weight: 750; color: #fff; background: var(--k); }
-.overlay .lt-icons .icon.lg { width: 36px; height: 36px; }
-.overlay .lt-icons img { width: 36px; height: 36px; }

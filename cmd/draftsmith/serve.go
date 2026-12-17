@@ -20,9 +20,9 @@ import (
 	"github.com/rojoloco04/draftsmith/internal/liveclient"
 	"github.com/rojoloco04/draftsmith/internal/meta"
 	"github.com/rojoloco04/draftsmith/internal/opgg"
-	"github.com/rojoloco04/draftsmith/internal/overlay"
 	"github.com/rojoloco04/draftsmith/internal/riot"
 	"github.com/rojoloco04/draftsmith/internal/store"
+	"github.com/rojoloco04/draftsmith/internal/watch"
 	"github.com/rojoloco04/draftsmith/internal/web"
 )
 
@@ -37,16 +37,14 @@ func cmdServe(ctx context.Context, args []string) error {
 	noTimelines := fs.Bool("no-timelines", false, "skip timelines when syncing")
 	noMeta := fs.Bool("no-meta", false, "don't fetch OP.GG meta data (tier list, champion analysis)")
 	opggEndpoint := fs.String("opgg-endpoint", opgg.DefaultEndpoint, "OP.GG MCP endpoint")
-	noWatch := fs.Bool("no-watch", false, "don't follow the League client (no champ select page, overlay or in-game build)")
+	noWatch := fs.Bool("no-watch", false, "don't follow the League client (no champ select or in-game pages)")
 	leagueDir := fs.String("league-dir", env("DRAFTSMITH_LEAGUE_DIR", ""), "League install directory (default: the standard install location)")
 	minGames := fs.Int("min-games", 2, "champ select: suggest only champions with at least this many games in your lane")
 	noAutoRunes := fs.Bool("no-auto-runes", strings.EqualFold(env("DRAFTSMITH_AUTO_RUNES", "on"), "off"), "don't put my locked-in champion's rune page in the client by itself (the Import button still works)")
-	noOverlay := fs.Bool("no-overlay", strings.EqualFold(env("DRAFTSMITH_OVERLAY", "on"), "off"), "don't dock the champ select window beside the League client")
 	open := fs.Bool("open", false, "open the dashboard in your browser once it's up")
 	app := fs.Bool("app", false, "show the dashboard in its own window (closing it stops serve); the browser if that fails")
 	fs.Parse(args)
 	watchClient := !*noWatch
-	showOverlay := watchClient && !*noOverlay
 
 	if err := checkListenAddr(*addr); err != nil {
 		return err
@@ -141,7 +139,7 @@ func cmdServe(ctx context.Context, args []string) error {
 		srv.SetAppControl(ctrl)
 	}
 	srv.SetSettings(&settingsBackend{
-		envPath: envFile(), c: c, rate: *rate, timelines: !*noTimelines, overlay: !*noOverlay,
+		envPath: envFile(), c: c, rate: *rate, timelines: !*noTimelines,
 		store: s, db: d, srv: srv, ctl: ctl, logger: logger,
 	})
 	if len(st.Accounts) > 0 {
@@ -190,13 +188,6 @@ func cmdServe(ctx context.Context, args []string) error {
 	}
 	if watchClient {
 		srv.WatchStarted("")
-		var ov *overlay.Overlay
-		if showOverlay {
-			ov, err = overlay.Start(ctx, overlay.Options{URL: "http://" + ln.Addr().String() + "/overlay", Log: logger})
-			if err != nil {
-				logger.Printf("overlay off: %v", err)
-			}
-		}
 		dirs := lcu.DefaultDirs()
 		if *leagueDir != "" {
 			dirs = []string{*leagueDir}
@@ -211,55 +202,8 @@ func cmdServe(ctx context.Context, args []string) error {
 			}
 			return lcu.New(creds).ImportRunes(ctx, page)
 		}, !*noAutoRunes)
-		go func() {
-			// Suggestions come from the archive; with none yet, wait for
-			// the first sync to bring some.
-			select {
-			case <-ctl.ready:
-			default:
-				srv.WatchStarted("waiting for your first sync to finish")
-				select {
-				case <-ctl.ready:
-				case <-ctx.Done():
-					return
-				}
-				srv.WatchStarted("")
-			}
-			o := watchOpts{leagueDir: *leagueDir, minGames: *minGames, suggest: true, onBoard: srv.WatchBoard}
-			w, note := newWatcher(ctx, d, m, o, logger)
-			if note != "" {
-				logger.Printf("champ select suggestions off: %s", note)
-				srv.WatchStarted(note)
-			}
-			// During a game, read my champion's level, skill points and
-			// items from the game itself for the in-game build card.
-			game := liveclient.New()
-			var stopGame context.CancelFunc
-			onPhase := w.OnPhase
-			w.OnPhase = func(p string) {
-				if onPhase != nil {
-					onPhase(p)
-				}
-				srv.WatchPhase(p)
-				lobbies.busy.Store(p == lcu.PhaseChampSelect || inGame(p))
-				games.onPhase(ctx, p)
-				switch {
-				case inGame(p) && stopGame == nil:
-					var gctx context.Context
-					gctx, stopGame = context.WithCancel(ctx)
-					go game.Follow(gctx, 2*time.Second, srv.WatchLive)
-				case !inGame(p) && stopGame != nil:
-					stopGame()
-					stopGame = nil
-				}
-				if ov != nil {
-					ov.SetActive(p == lcu.PhaseChampSelect)
-				}
-			}
-			if err := w.Run(ctx); err != nil {
-				logger.Printf("watch: %v", err)
-			}
-		}()
+		o := watchOpts{leagueDir: *leagueDir, minGames: *minGames, suggest: true, onBoard: srv.WatchBoard}
+		go followClient(ctx, follow{ctl: ctl, d: d, m: m, srv: srv, lobbies: lobbies, games: games, opts: o, logger: logger})
 	}
 
 	hs := &http.Server{
@@ -468,4 +412,91 @@ func (w logWriter) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+// follow is what followClient needs. serve fills in the real League
+// client and game; sim swaps in fakes for discover, connect and game,
+// and runs everything else as is.
+type follow struct {
+	ctl     *syncControl
+	d       *db.DB
+	m       *meta.Service
+	srv     *web.Server
+	lobbies *lobbyFetcher
+	games   *liveGames
+	opts    watchOpts
+	logger  *log.Logger
+
+	// discover and connect replace the watcher's (nil keeps the real
+	// client's); game reads the game in progress (nil: the real one).
+	discover  func(context.Context) (lcu.Credentials, error)
+	connect   func(lcu.Credentials) watch.Client
+	game      *liveclient.Client
+	champPoll time.Duration // how often champ select is read (0: the watcher's default)
+	gamePoll  time.Duration // how often the game is read (0: 2s)
+}
+
+// followClient follows the League client for the dashboard until ctx
+// ends: champ select suggestions onto the board, phases to the pages, the
+// game in progress from its Live Client Data API, and the game's lobby and
+// summary through liveGames.
+func followClient(ctx context.Context, f follow) {
+	// Suggestions come from the archive; with none yet, wait for the
+	// first sync to bring some.
+	select {
+	case <-f.ctl.ready:
+	default:
+		f.srv.WatchStarted("waiting for your first sync to finish")
+		select {
+		case <-f.ctl.ready:
+		case <-ctx.Done():
+			return
+		}
+		f.srv.WatchStarted("")
+	}
+	w, note := newWatcher(ctx, f.d, f.m, f.opts, f.logger)
+	if note != "" {
+		f.logger.Printf("champ select suggestions off: %s", note)
+		f.srv.WatchStarted(note)
+	}
+	if f.discover != nil {
+		w.Discover = f.discover
+	}
+	if f.connect != nil {
+		w.Connect = f.connect
+	}
+	if f.champPoll > 0 {
+		w.ChampPoll = f.champPoll
+	}
+	// During a game, read my champion's level, skill points and items
+	// from the game itself for the in-game build card.
+	game, every := f.game, f.gamePoll
+	if game == nil {
+		game = liveclient.New()
+	}
+	if every <= 0 {
+		every = 2 * time.Second
+	}
+	var stopGame context.CancelFunc
+	onPhase := w.OnPhase
+	w.OnPhase = func(p string) {
+		if onPhase != nil {
+			onPhase(p)
+		}
+		f.srv.WatchPhase(p)
+		f.lobbies.busy.Store(p == lcu.PhaseChampSelect || inGame(p))
+		f.games.onPhase(ctx, p)
+		switch {
+		case inGame(p) && stopGame == nil:
+			var gctx context.Context
+			gctx, stopGame = context.WithCancel(ctx)
+			go game.Follow(gctx, every, f.srv.WatchLive)
+		case !inGame(p) && stopGame != nil:
+			stopGame()
+			stopGame = nil
+		}
+	}
+	if err := w.Run(ctx); err != nil {
+		f.logger.Printf("watch: %v", err)
+	}
 }

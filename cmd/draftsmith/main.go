@@ -32,8 +32,8 @@ const usage = `draftsmith: ranked League of Legends stats from your own match ar
 
 Usage:
   draftsmith                          the desktop app: the dashboard in its own window,
-                                      background sync, champ select, the overlay and the
-                                      in-game build (same as double-clicking the exe). It
+                                      background sync, champ select and the in-game
+                                      build (same as double-clicking the exe). It
                                       runs in the background and logs to data/draftsmith.log
   draftsmith --debug                  the same, kept in this terminal with its log here
   draftsmith sync    [flags]          archive ranked games (and today's rank) from the Riot API
@@ -52,7 +52,6 @@ current directory (the app's Settings page writes it):
   DRAFTSMITH_RIOT_ID    Name#TAG; sync adds it to the tracked accounts
   DRAFTSMITH_PLATFORM   na1, euw1, kr, ... (default na1)
   DRAFTSMITH_QUEUES     solo, flex or both (default solo)
-  DRAFTSMITH_OVERLAY    off to keep the champ select overlay closed
   DRAFTSMITH_AUTO_RUNES off to import rune pages only with the Import button
   DRAFTSMITH_THEME      dark or light (default: follow Windows)
   DRAFTSMITH_DATA       archive directory (default ./data)

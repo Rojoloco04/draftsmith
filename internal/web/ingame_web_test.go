@@ -296,8 +296,6 @@ func TestLaneTips(t *testing.T) {
 	if strings.Contains(body, "likeliest from champ select") || strings.Contains(body, "Taunt her") {
 		t.Error("the draft's guess outlived the game's own lanes")
 	}
-	_, body = get(t, ts, "/overlay")
-	expect(t, body, "Lane opponent", "Zed has Flash &#43; Ignite")
 
 	// A game whose champ select Draftsmith missed still gets tips, from
 	// the scoreboard alone.

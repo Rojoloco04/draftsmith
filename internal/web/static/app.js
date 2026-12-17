@@ -53,15 +53,6 @@ document.addEventListener("error", function (e) {
   document.addEventListener("scroll", hide, true);
 })();
 
-// The overlay window docked by serve binds draftsmithHide, which hides it
-// until the next champ select. In a browser there's nothing to hide.
-(function () {
-  var btn = document.querySelector(".ov-hide");
-  if (!btn || typeof window.draftsmithHide !== "function") return;
-  btn.hidden = false;
-  btn.addEventListener("click", function () { window.draftsmithHide(); });
-})();
-
 // Champ select and in game: follow the server's event stream, swapping in
 // each board it sends, and count the phase timer down between updates.
 // When a game starts, the champ select page moves to the in-game page, and
@@ -159,7 +150,6 @@ document.addEventListener("click", function (e) {
 // select page goes there unless a new draft or game is already on, and
 // other pages offer it in a toast. Times are the server's, on this same PC.
 (function () {
-  if (location.pathname === "/overlay") return;
   var loaded = Date.now();
   var stats = /^\/(matches|champions(\/[^\/]+)?)?$/.test(location.pathname);
   var KEY = "ds-postgame"; // a summary to offer once the reload is done

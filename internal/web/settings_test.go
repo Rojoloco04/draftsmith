@@ -30,8 +30,8 @@ func (f *fakeSettings) SetKey(_ context.Context, key string) error {
 	return nil
 }
 
-func (f *fakeSettings) SetOptions(_ context.Context, platform, queues, theme string, overlay bool) error {
-	f.s.Platform, f.s.Queues, f.s.Theme, f.s.Overlay = platform, queues, theme, overlay
+func (f *fakeSettings) SetOptions(_ context.Context, platform, queues, theme string) error {
+	f.s.Platform, f.s.Queues, f.s.Theme = platform, queues, theme
 	return nil
 }
 
@@ -55,7 +55,7 @@ func newEmptyApp(t *testing.T) (*Server, *fakeSettings, *httptest.Server) {
 	t.Helper()
 	srv, ts := newTestApp(t, nil)
 	srv.SetAccounts(nil)
-	f := &fakeSettings{s: Settings{Platform: "na1", Queues: "solo", Overlay: true, File: `C:\draftsmith\.env`}, srv: srv}
+	f := &fakeSettings{s: Settings{Platform: "na1", Queues: "solo", File: `C:\draftsmith\.env`}, srv: srv}
 	srv.SetSettings(f)
 	return srv, f, ts
 }
@@ -153,7 +153,7 @@ func TestSettingsOptionsAndRemove(t *testing.T) {
 	expect(t, body, "Me#NA1", "Alt#EUW", "not synced while the region is na1", `hx-confirm="Stop tracking Alt#EUW?`)
 
 	_, body, _ = postForm(t, ts, "/settings/options", url.Values{"platform": {"euw1"}, "queues": {"both"}}, true)
-	if f.s.Platform != "euw1" || f.s.Queues != "both" || f.s.Overlay {
+	if f.s.Platform != "euw1" || f.s.Queues != "both" {
 		t.Errorf("options: %+v", f.s)
 	}
 	expect(t, body, "Saved.", `<option value="euw1" selected>`)

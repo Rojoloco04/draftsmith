@@ -85,9 +85,6 @@
           <option value="light"{{if eq .Settings.Theme "light"}} selected{{end}}>Light</option>
         </select>
       </label>
-      <label class="set-check"><input type="checkbox" name="overlay"{{if .Settings.Overlay}} checked{{end}}{{if not .Local}} disabled{{end}}>
-        <span>Champ select overlay beside the League client <span class="muted">(takes effect next start)</span></span>
-      </label>
       <div><button type="submit" class="btn primary"{{if not .Local}} disabled{{end}}><span class="when-idle">Save</span><span class="when-busy">Saving…</span></button></div>
     </form>
     {{if eq .Section "options"}}{{template "setMsg" .}}{{end}}

@@ -429,18 +429,6 @@ func (s *Server) inGamePage(w http.ResponseWriter, r *http.Request) {
 	}{s.base(r, "In game", "in-game"), v})
 }
 
-// overlayPage is the board alone, for the overlay window: the draft, or
-// the game once it starts.
-func (s *Server) overlayPage(w http.ResponseWriter, r *http.Request) {
-	v, _ := s.csSnapshot()
-	s.enrichGame(r.Context(), &v, false)
-	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, r, "overlay", "overlay", struct {
-		CS    csView
-		Theme string
-	}{v, s.Theme()})
-}
-
 // enrichGame fills what the game views need beyond the snapshot: the
 // scoreboard extras, the lane tips and, with post, the last game's
 // summary once it's archived.
@@ -469,10 +457,6 @@ func (s *Server) champSelectEvents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) inGameEvents(w http.ResponseWriter, r *http.Request) {
 	s.streamView(w, r, "ingame", "game", func(ctx context.Context, v *csView) { s.enrichGame(ctx, v, true) })
-}
-
-func (s *Server) overlayEvents(w http.ResponseWriter, r *http.Request) {
-	s.streamView(w, r, "overlay", "overlayBoard", func(ctx context.Context, v *csView) { s.enrichGame(ctx, v, false) })
 }
 
 // streamView streams one page's live part as server-sent "board" events,

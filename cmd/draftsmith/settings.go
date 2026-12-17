@@ -82,7 +82,7 @@ func (c *syncControl) index(ctx context.Context, d *db.DB, s *store.Store, st st
 }
 
 // settingsBackend is the settings page's store: .env for the key, region,
-// queues and overlay, the archive's state for the accounts. Each change
+// queues and theme, the archive's state for the accounts. Each change
 // also updates the running sync and the dashboard.
 type settingsBackend struct {
 	mu        sync.Mutex
@@ -90,7 +90,6 @@ type settingsBackend struct {
 	c         common
 	rate      string
 	timelines bool
-	overlay   bool
 
 	store  *store.Store
 	db     *db.DB
@@ -104,7 +103,7 @@ func (b *settingsBackend) Settings() web.Settings {
 	defer b.mu.Unlock()
 	key := os.Getenv("RIOT_API_KEY")
 	out := web.Settings{
-		KeySet: key != "", Platform: b.c.platform, Queues: strings.ToLower(b.c.queues), Overlay: b.overlay, File: b.envPath,
+		KeySet: key != "", Platform: b.c.platform, Queues: strings.ToLower(b.c.queues), File: b.envPath,
 		Theme: b.srv.Theme(),
 	}
 	switch out.Queues {
@@ -158,7 +157,7 @@ func (b *settingsBackend) SetKey(ctx context.Context, key string) error {
 	return nil
 }
 
-func (b *settingsBackend) SetOptions(ctx context.Context, platform, queues, theme string, overlay bool) error {
+func (b *settingsBackend) SetOptions(ctx context.Context, platform, queues, theme string) error {
 	if _, ok := riot.RegionFor(platform); !ok {
 		return fmt.Errorf("unknown region %q", platform)
 	}
@@ -169,22 +168,18 @@ func (b *settingsBackend) SetOptions(ctx context.Context, platform, queues, them
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	on := "on"
-	if !overlay {
-		on = "off"
-	}
 	switch theme {
 	case "", "dark", "light":
 	default:
 		return fmt.Errorf("unknown theme %q", theme)
 	}
 	if err := b.saveEnv(map[string]string{
-		"DRAFTSMITH_PLATFORM": platform, "DRAFTSMITH_QUEUES": queues, "DRAFTSMITH_OVERLAY": on, "DRAFTSMITH_THEME": theme,
+		"DRAFTSMITH_PLATFORM": platform, "DRAFTSMITH_QUEUES": queues, "DRAFTSMITH_THEME": theme,
 	}); err != nil {
 		return err
 	}
 	changed := platform != b.c.platform || queues != strings.ToLower(b.c.queues)
-	b.c.platform, b.c.queues, b.overlay = platform, queues, overlay
+	b.c.platform, b.c.queues = platform, queues
 	if key := os.Getenv("RIOT_API_KEY"); key != "" && !b.ctl.off && changed {
 		sy, err := newSyncerKey(b.c, b.rate, key)
 		if err != nil {

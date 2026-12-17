@@ -103,26 +103,6 @@ func TestChampSelectPage(t *testing.T) {
 	}
 }
 
-func TestOverlayPage(t *testing.T) {
-	srv, ts := newTestApp(t, nil)
-	srv.WatchStarted("")
-	srv.WatchPhase(lcu.PhaseChampSelect)
-	srv.WatchBoard(testBoard())
-
-	code, body := get(t, ts, "/overlay")
-	if code != http.StatusOK {
-		t.Fatalf("GET /overlay: %d", code)
-	}
-	// The board and its stream, without the dashboard around it.
-	expect(t, body, `<body class="overlay">`, `class="ov-hide" hidden`, `data-stream="/overlay/events"`,
-		"Galio", "Katarina", `<span class="pos-name">Mid</span>`)
-	for _, s := range []string{`class="top"`, `class="nav"`, "<footer"} {
-		if strings.Contains(body, s) {
-			t.Errorf("overlay has %s", s)
-		}
-	}
-}
-
 func TestChampSelectLockedAndNote(t *testing.T) {
 	srv, ts := newTestApp(t, nil)
 	srv.WatchStarted("")
@@ -237,7 +217,7 @@ func TestInGameBuild(t *testing.T) {
 	expect(t, body, "Locked in", `class="build"`, `alt="Doran&#39;s Ring"`, `alt="Plated Steelcaps"`, `alt="Zhonya&#39;s Hourglass"`,
 		`<b class="key k-Q">Q</b>`, `title="Level 6: R"`, "89% pick")
 
-	// In game, it moves to the in-game page, and the overlay keeps it.
+	// In game, it moves to the in-game page.
 	// The champ select page points there.
 	srv.WatchPhase("GameStart")
 	srv.WatchPhase("InProgress")
@@ -246,7 +226,7 @@ func TestInGameBuild(t *testing.T) {
 	if strings.Contains(body, "Build vs") {
 		t.Error("the champ select page still shows the build in game")
 	}
-	for _, p := range []string{"/in-game", "/overlay"} {
+	for _, p := range []string{"/in-game"} {
 		_, body = get(t, ts, p)
 		expect(t, body, "In game", "Build vs Katarina", "Galio", "/img/item/3152.png", "/img/item/3047.png", `class="skill-order"`,
 			"<span>Flash</span>", "Est. win 58% from champ select")

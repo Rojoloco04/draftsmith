@@ -2,7 +2,7 @@
 
 Personal ranked League of Legends stats from your own match archive. It pulls your ranked games from the Riot API, keeps the raw JSON locally so nothing is lost when Riot ages it out, and builds a report and a local dashboard on your roles, champion pool, laning, early deaths, and how you convert leads.
 
-Pure Go, no cgo. Dependencies: `modernc.org/sqlite` for the dashboard's index, and `go-webview2` with `golang.org/x/sys` for the app and overlay windows on Windows.
+Pure Go, no cgo. Dependencies: `modernc.org/sqlite` for the dashboard's index, and `go-webview2` with `golang.org/x/sys` for the app window on Windows.
 
 ## Quick start (Windows, no Go needed)
 
@@ -44,11 +44,11 @@ Several accounts can share one archive: run `draftsmith sync --riot-id "Name#TAG
 
 ### Dashboard
 
-Run `draftsmith` with no arguments (or double-click `draftsmith.exe`) on the PC you play on and Draftsmith opens as a desktop app: the dashboard in its own window, background sync, the live champ select and in-game pages, and the overlay beside the League client. Closing the window quits it. The dashboard is still served on http://127.0.0.1:8080 underneath, so a browser tab works too, and a second double-click while it runs just opens another window. It finds `.env` and `data/` next to the exe if they aren't in the current folder. It runs in the background with no console window, whether double-clicked or started from a terminal, and logs to `data/draftsmith.log`; `draftsmith --debug` keeps it in the terminal with the log there. The window's title bar takes the theme's header colors (Windows 11; Windows 10 gets a dark or light title bar). If the WebView2 runtime is missing (it ships with Windows 10 and 11), it opens the dashboard in your browser instead. If it can't start at all, it says why in a message box.
+Run `draftsmith` with no arguments (or double-click `draftsmith.exe`) on the PC you play on and Draftsmith opens as a desktop app: the dashboard in its own window, background sync, and the live champ select and in-game pages. Closing the window quits it. The dashboard is still served on http://127.0.0.1:8080 underneath, so a browser tab works too, and a second double-click while it runs just opens another window. It finds `.env` and `data/` next to the exe if they aren't in the current folder. It runs in the background with no console window, whether double-clicked or started from a terminal, and logs to `data/draftsmith.log`; `draftsmith --debug` keeps it in the terminal with the log there. The window's title bar takes the theme's header colors (Windows 11; Windows 10 gets a dark or light title bar). If the WebView2 runtime is missing (it ships with Windows 10 and 11), it opens the dashboard in your browser instead. If it can't start at all, it says why in a message box.
 
 When the exe sits in its source checkout and Go is on PATH, it first builds the source to a scratch file (about a second when nothing changed) and, only if that differs from the running exe, swaps it in and starts the new build; the old copy is set aside as `draftsmith.exe~` (Windows can't overwrite a running program) and deleted once it exits. A compile error is logged and the existing build runs anyway. For a desktop shortcut, point it at `draftsmith.exe` and use `cmd/draftsmith/winres/icon.ico` (the dashboard's logo) as its icon; the app window uses the same logo.
 
-The **Settings** page (the gear in the header) holds the Riot API key (checked with Riot before it's saved, and only its last four characters shown after), the region, which ranked queues to sync, the theme (match Windows, dark or light), whether to show the overlay, and the tracked accounts: add one by Riot ID or remove one (its games stay on disk, so adding it back doesn't refetch them). It writes them to `.env`. Settings can only be changed from the PC Draftsmith runs on, not over Tailscale. With no account yet, the archive pages send you there, and while an account's first games sync they show a progress page instead of an empty dashboard.
+The **Settings** page (the gear in the header) holds the Riot API key (checked with Riot before it's saved, and only its last four characters shown after), the region, which ranked queues to sync, the theme (match Windows, dark or light), and the tracked accounts: add one by Riot ID or remove one (its games stay on disk, so adding it back doesn't refetch them). It writes them to `.env`. Settings can only be changed from the PC Draftsmith runs on, not over Tailscale. With no account yet, the archive pages send you there, and while an account's first games sync they show a progress page instead of an empty dashboard.
 
 `draftsmith serve` is the same without the app window (`--app` adds it, `--open` opens the browser instead), and takes flags to turn things off:
 
@@ -57,7 +57,6 @@ draftsmith serve --addr 100.x.y.z:8080     # bind your Tailscale IP to open it f
 draftsmith serve --no-sync                 # just browse the archive
 draftsmith serve --no-meta                 # don't call OP.GG
 draftsmith serve --no-watch                # don't follow the League client (e.g. on another PC)
-draftsmith serve --no-overlay              # champ select page only, no window beside the client
 draftsmith serve --no-auto-runes           # import rune pages only with the Import button
 draftsmith reindex                         # rebuild data/draftsmith.db from the archive
 ```
@@ -138,7 +137,6 @@ internal/lcu        League client's local API: discovery, champ select, rune pag
 internal/watch      follows the client's gameflow and champ select
 internal/draft      enemy lane guesses, team comp, and pick suggestions from your pool
 internal/liveclient in-game Live Client Data API (your champion's level and items)
-internal/overlay    WebView2 window docked beside the League client (Windows)
 internal/appwin     the desktop app's own window around the dashboard (Windows)
 internal/fixture    synthetic match/timeline JSON (and one scrubbed real game) for tests
 ```

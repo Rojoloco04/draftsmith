@@ -12,14 +12,14 @@ import (
 )
 
 // SettingsStore reads and changes Draftsmith's settings: the Riot API
-// key, region, queues, the overlay, and the tracked accounts. serve
+// key, region, queues, theme, and the tracked accounts. serve
 // implements it over .env and the archive's state, and keeps sync and
 // the dashboard in step with each change.
 type SettingsStore interface {
 	Settings() Settings
 	// SetKey checks key with Riot and saves it.
 	SetKey(ctx context.Context, key string) error
-	SetOptions(ctx context.Context, platform, queues, theme string, overlay bool) error
+	SetOptions(ctx context.Context, platform, queues, theme string) error
 	// AddAccount looks riotID up and tracks it, returning the Riot ID as
 	// Riot spells it.
 	AddAccount(ctx context.Context, riotID string) (string, error)
@@ -37,7 +37,6 @@ type Settings struct {
 	Platform string
 	Queues   string // solo, flex or both
 	Theme    string // dark, light, or "" for the system's
-	Overlay  bool
 	Accounts []SettingsAccount
 	// File is where the settings are saved.
 	File string
@@ -180,7 +179,7 @@ func (s *Server) settingsOptions(w http.ResponseWriter, r *http.Request) {
 		if theme != "dark" && theme != "light" {
 			theme = ""
 		}
-		err := st.SetOptions(r.Context(), r.PostFormValue("platform"), r.PostFormValue("queues"), theme, r.PostFormValue("overlay") == "on")
+		err := st.SetOptions(r.Context(), r.PostFormValue("platform"), r.PostFormValue("queues"), theme)
 		if err == nil && theme != s.Theme() {
 			s.SetTheme(theme)
 			// The theme is on <html>: reload the whole page to show it.
