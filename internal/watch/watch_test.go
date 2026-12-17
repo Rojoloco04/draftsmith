@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"os"
 	"strings"
@@ -203,5 +204,39 @@ func TestWatcherChampSelect(t *testing.T) {
 		if !strings.Contains(logs, want) {
 			t.Errorf("logs missing %q:\n%s", want, logs)
 		}
+	}
+}
+
+// The client restarting mid-draft clears the board (the phase goes to
+// ""), so the same champ select seen again must be sent again.
+func TestWatcherResendsAfterReconnect(t *testing.T) {
+	s := lcu.Session{LocalPlayerCellID: 0, MyTeam: []lcu.Member{{CellID: 0, AssignedPosition: "middle"}}, Timer: lcu.Timer{Phase: "PLANNING"}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	connects := 0
+	var got int
+	w := &Watcher{
+		Discover: func(context.Context) (lcu.Credentials, error) {
+			connects++
+			if connects > 2 {
+				cancel()
+				return lcu.Credentials{}, ctx.Err()
+			}
+			return lcu.Credentials{Port: connects, Password: "pw"}, nil
+		},
+		// Each connection sees one champ select read, then the client
+		// goes away.
+		Connect: func(lcu.Credentials) Client {
+			return &fakeClient{phases: []string{"ChampSelect"}, sessions: []lcu.Session{s}}
+		},
+		Log:       log.New(io.Discard, "", 0),
+		OnSession: func(lcu.Session) { got++ },
+		Poll:      time.Millisecond, ChampPoll: time.Millisecond, Retry: time.Millisecond,
+	}
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got != 2 {
+		t.Errorf("the same draft after a reconnect should be sent again: %d updates", got)
 	}
 }

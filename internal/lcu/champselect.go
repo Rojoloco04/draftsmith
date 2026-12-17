@@ -96,7 +96,7 @@ func (s Session) Locked(cell int) bool {
 // fill Bans use it as is.
 func (s Session) BanList() (mine, theirs []int) {
 	if len(s.Bans.MyTeamBans)+len(s.Bans.TheirTeamBans) > 0 {
-		return s.Bans.MyTeamBans, s.Bans.TheirTeamBans
+		return realIDs(s.Bans.MyTeamBans), realIDs(s.Bans.TheirTeamBans)
 	}
 	revealed := true
 	for _, turn := range s.Actions {
@@ -108,7 +108,8 @@ func (s Session) BanList() (mine, theirs []int) {
 	}
 	for _, turn := range s.Actions {
 		for _, a := range turn {
-			if a.Type != "ban" || !a.Completed || a.ChampionID == 0 {
+			// A skipped ban completes with champion -1.
+			if a.Type != "ban" || !a.Completed || a.ChampionID <= 0 {
 				continue
 			}
 			if a.IsAllyAction {
@@ -172,4 +173,15 @@ func keyPaths(v any, prefix string, out map[string]bool) {
 			keyPaths(sub, prefix+"[]", out)
 		}
 	}
+}
+
+// realIDs drops the 0 and -1 the client uses for no champion.
+func realIDs(ids []int) []int {
+	var out []int
+	for _, id := range ids {
+		if id > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
 }

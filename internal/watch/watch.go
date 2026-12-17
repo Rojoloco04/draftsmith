@@ -70,6 +70,10 @@ func (w *Watcher) Run(ctx context.Context) error {
 			return
 		}
 		phase = p
+		// A champ select seen again after any change (the client
+		// restarting mid-draft) is sent in full: the board was cleared
+		// when the phase changed, so "nothing new" would leave it empty.
+		lastSel = ""
 		if p == "" {
 			w.Log.Printf("phase: (no client)")
 		} else {
