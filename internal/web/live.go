@@ -319,11 +319,20 @@ type updates struct {
 	Post postGame `json:"post"`
 	Data int64    `json:"data"`
 	Busy bool     `json:"busy"`
+	// Phase is "select", "game" or "" (neither), for the Live tab's dot
+	// and for moving to champ select when one starts.
+	Phase string `json:"phase"`
 }
 
 func (s *Server) updatesHandler(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	u := updates{Post: s.post, Data: s.dataMs, Busy: s.cs.phase == lcu.PhaseChampSelect || inGame(s.cs.phase)}
+	switch {
+	case s.cs.phase == lcu.PhaseChampSelect:
+		u.Phase = "select"
+	case inGame(s.cs.phase):
+		u.Phase = "game"
+	}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

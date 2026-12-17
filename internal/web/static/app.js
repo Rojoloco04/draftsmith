@@ -111,6 +111,22 @@ document.addEventListener("error", function (e) {
   src.addEventListener("open", function () { root.classList.remove("offline"); });
 })();
 
+// Header: when the tabs don't fit beside the account and sync controls,
+// show only their icons (the current tab keeps its name) rather than let
+// the last ones scroll out of sight.
+(function () {
+  var top = document.querySelector(".top-inner"), nav = document.querySelector("header .nav");
+  if (!top || !nav) return;
+  function fit() {
+    top.classList.remove("nav-compact");
+    if (nav.scrollWidth > nav.clientWidth + 1) top.classList.add("nav-compact");
+  }
+  fit();
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(top);
+  else addEventListener("resize", fit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+})();
+
 // Rune pages: Import puts the page in the League client. It's a click
 // only; nothing imports by itself. The board is replaced on every update,
 // so the click is caught on the document.
@@ -149,8 +165,15 @@ document.addEventListener("click", function (e) {
 // archived, the in-game page shows its summary by itself, the champ
 // select page goes there unless a new draft or game is already on, and
 // other pages offer it in a toast. Times are the server's, on this same PC.
+//
+// The same poll lights the Live tab during a draft or game, and when a
+// champ select starts, any other page moves to it (the Live pages follow
+// their own stream).
 (function () {
   var loaded = Date.now();
+  var live = location.pathname === "/champ-select" || location.pathname === "/in-game";
+  var dot = document.querySelector(".live-dot");
+  var lastPhase = null;
   var stats = /^\/(matches|champions(\/[^\/]+)?)?$/.test(location.pathname);
   var KEY = "ds-postgame"; // a summary to offer once the reload is done
   var seen = "", waiting = false;
@@ -184,6 +207,13 @@ document.addEventListener("click", function (e) {
 
   function check() {
     fetch("/updates", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (u) {
+      if (dot) {
+        dot.hidden = !u.phase;
+        dot.parentElement.title = u.phase === "select" ? "Champ select is on" : u.phase === "game" ? "In game" : "Champ select and in game";
+      }
+      var started = u.phase === "select" && lastPhase !== null && lastPhase !== "select";
+      lastPhase = u.phase || "";
+      if (started && !live && !typing()) { location.href = "/champ-select"; return; }
       var p = u.post || {};
       var fresh = p.id && p.id !== seen && p.ms >= loaded;
       if (fresh) seen = p.id;
@@ -200,5 +230,5 @@ document.addEventListener("click", function (e) {
     }).catch(function () {});
   }
   check();
-  setInterval(check, 10000);
+  setInterval(check, 4000);
 })();

@@ -61,7 +61,9 @@ draftsmith serve --no-auto-runes           # import rune pages only with the Imp
 draftsmith reindex                         # rebuild data/draftsmith.db from the archive
 ```
 
-Pages: an overview (rank banner with headline numbers, rank history, your last 20 games, and your champion pool plotted by games and adjusted win rate), match history with role and champion filters, a match page (both teams' stats with a DS score for every player, your gold and CS against your lane opponent, where you died), per-champion stats with matchups and your roles, an OP.GG tier list, and the live **Champ select** and **In game** pages.
+Pages: an overview (rank banner with headline numbers, rank history, your last 20 games, and your champion pool plotted by games and adjusted win rate), match history with role and champion filters, a match page (both teams' stats with a DS score for every player, your gold and CS against your lane opponent, where you died), per-champion stats with matchups and your roles, an OP.GG tier list, and the **Live** tab: the champ select and in-game pages, which hand off to each other as the game starts and ends. The Live tab's dot lights up during a draft or game, and any other page moves to champ select when one starts. When the tabs don't fit beside the account and sync controls, they show only their icons.
+
+The champion pool plots champions with enough games to say something (the cutoff adapts so about two dozen are plotted); the rest are listed under it with their records.
 
 The **DS score** rates every player in a match from 0 to 10 against the other nine: KDA, kill participation, damage share, gold per minute, gold lead over the lane opponent, CS per minute, vision per minute and deaths per minute, each compared with the lobby and weighted by role (supports aren't judged on CS), plus a small bump for the winning team. The best player on the winning team is the **MVP** and the best on the losing team the **SVP**. Match history shows yours next to the champion; the match page shows all ten.
 

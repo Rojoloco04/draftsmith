@@ -208,6 +208,19 @@ header.top {
   .nav a:not([aria-current]) span { display: none; }
 }
 .who-glyph { width: 20px; height: 20px; color: var(--muted); }
+/* Tabs that don't fit (app.js) show only their icons; the current one
+   keeps its name. */
+.nav-compact .nav a { padding: 8px 10px; }
+.nav-compact .nav a:not([aria-current]) span { display: none; }
+/* The Live tab's dot, lit during a draft or game. */
+.nav a { position: relative; }
+.live-dot { position: absolute; top: 6px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--win);
+  box-shadow: 0 0 0 0 var(--win); animation: live-pulse 1.8s ease-out infinite; }
+.live-dot[hidden] { display: none; }
+@keyframes live-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--win) 60%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+.live-tabs { margin-bottom: 14px; }
+.live-tabs svg.i { width: 15px; height: 15px; }
 
 .pagehead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .pagehead h1 { margin: 0; }

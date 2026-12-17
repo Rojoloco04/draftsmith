@@ -281,6 +281,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /sync", s.syncStatus)
 	mux.HandleFunc("POST /sync", s.syncNow)
 	mux.HandleFunc("GET /account", s.switchAccount)
+	mux.HandleFunc("GET /live", s.livePage)
 	mux.HandleFunc("GET /champ-select", s.champSelectPage)
 	mux.HandleFunc("GET /champ-select/events", s.champSelectEvents)
 	mux.HandleFunc("GET /in-game", s.inGamePage)
@@ -548,7 +549,9 @@ func logRequests(l *log.Logger, h http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, code: http.StatusOK}
 		h.ServeHTTP(rec, r)
-		if !strings.HasPrefix(r.URL.Path, "/static/") {
+		// Static files and the pages' polls (every few seconds) would
+		// drown out everything else.
+		if !strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Path != "/updates" && r.URL.Path != "/sync" {
 			l.Printf("%s %s %d %s", r.Method, r.URL.RequestURI(), rec.code, time.Since(start).Round(time.Millisecond))
 		}
 	})

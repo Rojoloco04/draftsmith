@@ -410,6 +410,28 @@ func (s *Server) csSnapshot() (csView, <-chan struct{}) {
 	return v, c.changed
 }
 
+// livePage is the header's Live tab: the in-game page during a game and
+// right after one, the champ select page otherwise.
+func (s *Server) livePage(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	phase, post := s.cs.phase, s.cs.postWait || (s.post.ID != "" && endPhase(s.cs.phase))
+	s.mu.Unlock()
+	to := "/champ-select"
+	if inGame(phase) || post {
+		to = "/in-game"
+	}
+	http.Redirect(w, r, to, http.StatusFound)
+}
+
+// endPhase is the client's screens after a game.
+func endPhase(p string) bool {
+	switch p {
+	case "PreEndOfGame", "EndOfGame", "WaitingForStats":
+		return true
+	}
+	return false
+}
+
 func (s *Server) champSelectPage(w http.ResponseWriter, r *http.Request) {
 	v, _ := s.csSnapshot()
 	s.render(w, r, "champselect", "", struct {
