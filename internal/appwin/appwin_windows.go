@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"unsafe"
 
 	"github.com/jchv/go-webview2"
@@ -106,6 +107,11 @@ func Run(ctx context.Context, o Options) error {
 		return uint(n) * uint(dpi) / 96
 	}
 
+	// go-webview2 hands WebView2 the data path as a bare integer, so the
+	// collector may free the string while WebView2 still reads it: it then
+	// crashes, or makes its profile in a folder named after whatever reused
+	// the memory. Hold collections until the window is up.
+	gc := debug.SetGCPercent(-1)
 	wv := webview2.NewWithOptions(webview2.WebViewOptions{
 		DataPath:  o.DataDir,
 		AutoFocus: true,
@@ -113,6 +119,7 @@ func Run(ctx context.Context, o Options) error {
 			Title: o.Title, Width: scale(o.Width), Height: scale(o.Height), Center: true,
 		},
 	})
+	debug.SetGCPercent(gc)
 	if wv == nil {
 		return errors.New("couldn't start WebView2 (is the Microsoft Edge WebView2 Runtime installed?)")
 	}
